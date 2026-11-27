@@ -74,6 +74,8 @@ my @changes = (
 	[ 1754, 'set_mqtt_host',      1 ],
 	[ 1774, 'crypto',             0 ],
 	[ 1846, 'optical_log',        1 ],
+	[ 1851, 'vdd',                0 ],
+	[ 1851, 'current',            0 ],
 );
 
 sub parse_firmware_version {
