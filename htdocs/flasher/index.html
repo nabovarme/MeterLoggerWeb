@@ -245,6 +245,9 @@
 						<input type="checkbox" id="flagThermoAC2" value="THERMO_ON_AC_2"> Actuator Connected on AC 2 (THERMO_ON_AC_2)
 					</label>
 					<label class="default" style="font-size: 85%; display: flex; align-items: center; gap: 4px; cursor: pointer;">
+						<input type="checkbox" id="flagCurrentSense" value="CURRENT_SENSE"> Enable AC Current Sensing & Watchdog (CURRENT_SENSE)
+					</label>
+					<label class="default" style="font-size: 85%; display: flex; align-items: center; gap: 4px; cursor: pointer;">
 						<input type="checkbox" id="flagLedAc" value="LED_ON_AC"> Use LED to Indicate AC State (LED_ON_AC)
 					</label>
 					<label class="default" style="font-size: 85%; display: flex; align-items: center; gap: 4px; cursor: pointer;">
@@ -556,6 +559,7 @@
 				})();
 				document.getElementById('flagNoCron').checked         = checkFlagState('NO_CRON');
 				document.getElementById('flagThermoAC2').checked      = checkFlagState('THERMO_ON_AC_2');
+				document.getElementById('flagCurrentSense').checked   = checkFlagState('CURRENT_SENSE');
 				document.getElementById('flagLedAc').checked          = checkFlagState('LED_ON_AC');
 				document.getElementById('flagAcTest').checked         = checkFlagState('AC_TEST');
 				document.getElementById('flagNoMeter').checked        = checkFlagState('DEBUG_NO_METER') || checkFlagState('NO_METER');
@@ -612,6 +616,7 @@
 			if (thermoState === 'THERMO_NO') modifiers.push('THERMO_NO=1');
 
 			if (document.getElementById('flagThermoAC2').checked)      modifiers.push('THERMO_ON_AC_2=1');
+			if (document.getElementById('flagCurrentSense').checked)   modifiers.push('CURRENT_SENSE=1');
 			if (document.getElementById('flagLedAc').checked)          modifiers.push('LED_ON_AC=1');
 			if (document.getElementById('flagAcTest').checked)         modifiers.push('AC_TEST=1');
 
