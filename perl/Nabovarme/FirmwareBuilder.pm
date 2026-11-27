@@ -76,6 +76,11 @@ sub build_flags_from_sw_version {
 		push @flags, 'ENABLE_LED_OPTICAL=1';
 	}
 
+	if (($get_explicit_val->('CURRENT_SENSE') // '') eq '1'
+		|| $has_token{'CURRENT_SENSE'}) {
+		push @flags, 'CURRENT_SENSE=1';
+	}
+
 	# 3. Actuator configuration.
 	my $thermo_no = $get_explicit_val->('THERMO_NO');
 	if ($has_token{'THERMO_NO'}
