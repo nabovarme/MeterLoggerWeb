@@ -7,7 +7,6 @@ use Redis;
 use DBI;
 use Storable qw(thaw);
 use Encode qw(decode FB_DEFAULT);
-use URI::Escape qw(uri_unescape);
 
 use Nabovarme::Db;
 use Nabovarme::Crypto;
@@ -83,8 +82,13 @@ while (1) {
 	# Handle Wi-Fi Site Survey Ingestion
 	if ($function eq 'scan_result') {
 		$cleartext =~ s/&$//;
-		my %mq = map { defined $_ ? uri_unescape($_) : $_ }
-			($cleartext =~ /([^=]*)=(.*?)(?:&|$)/g);
+		my %mq = $cleartext =~ /([^=]*)=(.*?)(?:&|$)/g;
+		for my $v (values %mq) {
+			next unless defined $v;
+			$v =~ s/%26/&/gi;
+			$v =~ s/%3D/=/gi;
+			$v =~ s/%25/%/gi;
+		}
 
 		$mq{ssid} = substr($mq{ssid} || '', 0, 64);
 		my $ssid_utf8 = decode_ssid($mq{ssid});

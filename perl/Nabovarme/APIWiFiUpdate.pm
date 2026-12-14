@@ -9,8 +9,6 @@ use Apache2::RequestIO ();
 use Apache2::Const -compile => qw(OK HTTP_BAD_REQUEST HTTP_UNAUTHORIZED HTTP_INTERNAL_SERVER_ERROR HTTP_METHOD_NOT_ALLOWED);
 use JSON ();
 use CGI ();
-use Encode qw(encode_utf8);
-use URI::Escape qw(uri_escape);
 
 use Nabovarme::Db;
 use Nabovarme::Admin;
@@ -132,10 +130,14 @@ sub handler {
 
 		my $final_password = $password ne '' ? $password : $mesh_password;
 
-		my $escaped_ssid = uri_escape(encode_utf8($ssid));
-		my $escaped_pwd  = uri_escape(encode_utf8($final_password));
+		# URL encode '%', '&', and '=' to prevent breaking the firmware parser
+		for ($ssid, $final_password) {
+			s/%/%25/g;
+			s/&/%26/g;
+			s/=/%3D/g;
+		}
 
-		my $param = 'ssid=' . $escaped_ssid . '&pwd=' . $escaped_pwd;
+		my $param = 'ssid=' . $ssid . '&pwd=' . $final_password;
 
 		my $rpc = Nabovarme::MQTT_RPC->new();
 		if ($rpc->connect()) {
