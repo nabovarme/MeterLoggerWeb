@@ -659,6 +659,25 @@ sub resolve_var {
 	}
 
 	# --------------------------------------------------
+	# AC CURRENT WATCHDOG FAULT DETECTION
+	# --------------------------------------------------
+	# Returns 1 if latest ac_current_watchdog log entry reports zero_current, 0 otherwise
+	if ($var eq 'ac_current_fault') {
+		my $sth = $dbh->prepare(q[
+			SELECT param
+			FROM log
+			WHERE serial = ?
+			  AND function = 'ac_current_watchdog'
+			ORDER BY unix_time DESC, id DESC
+			LIMIT 1
+		]);
+		$sth->execute($serial);
+		my ($param) = $sth->fetchrow_array;
+
+		return (defined $param && $param =~ /^error=zero_current\b/i) ? 1 : 0;
+	}
+
+	# --------------------------------------------------
 	# VALVE STATE (already anti-hysteresis filtered upstream)
 	# --------------------------------------------------
 	# This value is precomputed by check_delayed_valve_closed()

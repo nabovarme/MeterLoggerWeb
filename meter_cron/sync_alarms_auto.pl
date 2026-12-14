@@ -65,7 +65,7 @@ sub sync_auto_alarms {
 
 	# Fetch all enabled meters
 	my $sth_m = $dbh->prepare("
-		SELECT serial, valve_installed
+		SELECT serial, valve_installed, sw_version
 		FROM meters
 		WHERE enabled=1
 	");
@@ -90,6 +90,15 @@ sub sync_auto_alarms {
 					$aa->{condition} =~ /\$leakage/
 					|| $aa->{condition} =~ /\$closed/
 				)
+			) {
+				next;
+			}
+
+			# Skip AC current watchdog alarms if meter does not have CURRENT_SENSE firmware
+			if (
+				defined $aa->{condition}
+				&& $aa->{condition} =~ /\$ac_current_fault\b/
+				&& (!defined $m->{sw_version} || $m->{sw_version} !~ /CURRENT_SENSE/)
 			) {
 				next;
 			}
