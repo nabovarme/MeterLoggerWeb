@@ -662,7 +662,7 @@ sub resolve_var {
 	# AC CURRENT WATCHDOG FAULT DETECTION
 	# --------------------------------------------------
 	# Returns 1 if latest ac_current_watchdog log entry reports zero_current, 0 otherwise
-	if ($var eq 'ac_current_fault') {
+	if ($var eq 'ac_fault') {
 		my $sth = $dbh->prepare(q[
 			SELECT param
 			FROM log

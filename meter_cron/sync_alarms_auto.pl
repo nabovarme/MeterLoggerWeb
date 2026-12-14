@@ -97,7 +97,7 @@ sub sync_auto_alarms {
 			# Skip AC current watchdog alarms if meter does not have CURRENT_SENSE firmware
 			if (
 				defined $aa->{condition}
-				&& $aa->{condition} =~ /\$ac_current_fault\b/
+				&& $aa->{condition} =~ /\$ac_fault\b/
 				&& (!defined $m->{sw_version} || $m->{sw_version} !~ /CURRENT_SENSE/)
 			) {
 				next;
