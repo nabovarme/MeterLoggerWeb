@@ -75,7 +75,8 @@ my @changes = (
 	[ 1774, 'crypto',             0 ],
 	[ 1846, 'optical_log',        1 ],
 	[ 1851, 'vdd',                0 ],
-	[ 1851, 'current',            0 ],
+	[ 1863, 'ac_current',         1 ],
+	[ 1863, 'ac_power',           1 ],
 );
 
 sub parse_firmware_version {
