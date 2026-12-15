@@ -117,13 +117,15 @@ while (1) {
 
 	# Known System Events
 	my $event_name = $LOG_EVENTS{$function} // $function;
+	my $log_time   = (defined $unix_time && $unix_time > 0) ? $unix_time : time();
 
-	if ($event_name eq 'offline') {
+	# Log every occurrence without deduplication (e.g., offline events and baseline calibrations)
+	if ($event_name eq 'offline' || $event_name eq 'ac_current_baseline') {
 		$dbh->do(
 			qq[INSERT INTO `log` (`serial`, `function`, `param`, `unix_time`) VALUES (?, ?, ?, ?)],
 			undef,
 			$meter_serial, $event_name,
-			$cleartext, $unix_time // time(),
+			$cleartext, $log_time,
 		);
 
 		log_debug("Logged event '$event_name' for serial $meter_serial", {-no_script_name => 1});
@@ -143,7 +145,7 @@ while (1) {
 		qq[INSERT INTO `log` (`serial`, `function`, `param`, `unix_time`) VALUES (?, ?, ?, ?)],
 		undef,
 		$meter_serial, $event_name,
-		$cleartext, $unix_time // time(),
+		$cleartext, $log_time,
 	);
 
 	log_debug("Logged event '$event_name' for serial $meter_serial", {-no_script_name => 1});
