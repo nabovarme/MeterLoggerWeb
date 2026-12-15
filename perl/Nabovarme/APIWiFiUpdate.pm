@@ -7,7 +7,7 @@ use utf8;
 use Apache2::RequestRec ();
 use Apache2::RequestIO ();
 use Apache2::Const -compile => qw(OK HTTP_BAD_REQUEST HTTP_UNAUTHORIZED HTTP_INTERNAL_SERVER_ERROR HTTP_METHOD_NOT_ALLOWED);
-use Encode qw(decode_utf8 encode_utf8);
+use Encode qw(encode decode FB_CROAK);
 use JSON ();
 use CGI ();
 
@@ -15,11 +15,15 @@ use Nabovarme::Db;
 use Nabovarme::Admin;
 use Nabovarme::MQTT_RPC;
 
-sub safe_decode_utf8 {
+sub fix_double_utf8 {
 	my ($val) = @_;
 	return undef unless defined $val;
-	my $decoded = eval { decode_utf8($val, Encode::FB_CROAK) };
-	return defined $decoded ? $decoded : $val;
+
+	my $octets = eval { encode('ISO-8859-1', $val, FB_CROAK) };
+	return $val unless defined $octets;
+
+	my $fixed = eval { decode('UTF-8', $octets, FB_CROAK) };
+	return defined $fixed ? $fixed : $val;
 }
 
 sub handler {
@@ -33,9 +37,9 @@ sub handler {
 	# ==========================================
 	if ($r->method eq 'GET') {
 		my $cgi = CGI->new($r->args);
-		my $serial = safe_decode_utf8($cgi->param('serial'));
-		my $ssid_qs = safe_decode_utf8($cgi->param('ssid'));
-		my $password_qs = safe_decode_utf8($cgi->param('password'));
+		my $serial = fix_double_utf8($cgi->param('serial'));
+		my $ssid_qs = fix_double_utf8($cgi->param('ssid'));
+		my $password_qs = fix_double_utf8($cgi->param('password'));
 
 		if (!$serial) {
 			$r->status(Apache2::Const::HTTP_BAD_REQUEST);
@@ -145,7 +149,7 @@ sub handler {
 			s/=/%3D/g;
 		}
 
-		my $param = encode_utf8('ssid=' . $ssid . '&pwd=' . $final_password);
+		my $param = encode('UTF-8', 'ssid=' . $ssid . '&pwd=' . $final_password);
 
 		my $rpc = Nabovarme::MQTT_RPC->new();
 		if ($rpc->connect()) {
