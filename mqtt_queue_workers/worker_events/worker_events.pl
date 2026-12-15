@@ -119,8 +119,12 @@ while (1) {
 	my $event_name = $LOG_EVENTS{$function} // $function;
 	my $log_time   = (defined $unix_time && $unix_time > 0) ? $unix_time : time();
 
-	# Log every occurrence without deduplication (e.g., offline events and baseline calibrations)
-	if ($event_name eq 'offline' || $event_name eq 'ac_current_baseline') {
+	# Log every occurrence without deduplication (e.g., offline, baseline, current, and power)
+	if (   $event_name eq 'offline'
+		|| $event_name eq 'ac_current_baseline'
+		|| $event_name eq 'ac_current'
+		|| $event_name eq 'ac_power')
+	{
 		$dbh->do(
 			qq[INSERT INTO `log` (`serial`, `function`, `param`, `unix_time`) VALUES (?, ?, ?, ?)],
 			undef,
