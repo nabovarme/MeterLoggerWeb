@@ -7,12 +7,20 @@ use utf8;
 use Apache2::RequestRec ();
 use Apache2::RequestIO ();
 use Apache2::Const -compile => qw(OK HTTP_BAD_REQUEST HTTP_UNAUTHORIZED HTTP_INTERNAL_SERVER_ERROR HTTP_METHOD_NOT_ALLOWED);
+use Encode qw(decode_utf8 encode_utf8);
 use JSON ();
 use CGI ();
 
 use Nabovarme::Db;
 use Nabovarme::Admin;
 use Nabovarme::MQTT_RPC;
+
+sub safe_decode_utf8 {
+	my ($val) = @_;
+	return undef unless defined $val;
+	my $decoded = eval { decode_utf8($val, Encode::FB_CROAK) };
+	return defined $decoded ? $decoded : $val;
+}
 
 sub handler {
 	my $r = shift;
@@ -25,9 +33,9 @@ sub handler {
 	# ==========================================
 	if ($r->method eq 'GET') {
 		my $cgi = CGI->new($r->args);
-		my $serial = $cgi->param('serial');
-		my $ssid_qs = $cgi->param('ssid');
-		my $password_qs = $cgi->param('password');
+		my $serial = safe_decode_utf8($cgi->param('serial'));
+		my $ssid_qs = safe_decode_utf8($cgi->param('ssid'));
+		my $password_qs = safe_decode_utf8($cgi->param('password'));
 
 		if (!$serial) {
 			$r->status(Apache2::Const::HTTP_BAD_REQUEST);
@@ -74,8 +82,8 @@ sub handler {
 			return Apache2::Const::OK;
 		}
 
-		my $final_ssid = $ssid_qs || $db_ssid;
-		my $final_password = $password_qs || $mesh_password;
+		my $final_ssid = (defined $ssid_qs && $ssid_qs ne '') ? $ssid_qs : $db_ssid;
+		my $final_password = (defined $password_qs && $password_qs ne '') ? $password_qs : $mesh_password;
 
 		$r->print(JSON->new->utf8->encode({
 			status => 'ok',
@@ -137,7 +145,7 @@ sub handler {
 			s/=/%3D/g;
 		}
 
-		my $param = 'ssid=' . $ssid . '&pwd=' . $final_password;
+		my $param = encode_utf8('ssid=' . $ssid . '&pwd=' . $final_password);
 
 		my $rpc = Nabovarme::MQTT_RPC->new();
 		if ($rpc->connect()) {
