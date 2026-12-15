@@ -29,7 +29,7 @@ my @cmd_ack_topics = qw(
 # 3. System & Audit Events: Asynchronous events inserted into the `log` or `wifi_scan` tables via worker_events.pl
 my @event_topics = qw(
 	offline scan_result status version wifi_status ap_status reset_reason
-	fallback_status ssid ac_current_watchdog ac_current ac_power
+	fallback_status ssid ac_current_watchdog ac_current_baseline ac_current ac_power
 	flash_error debug_serial cnx_csa_fn_called vdd mem
 );
 
@@ -41,7 +41,7 @@ my @known_command_topics = qw(
 	set_ap_mesh_pwd start_ap stop_ap start_fallback_ap fallback_status reconnect
 	save restart set_key set_mqtt_host scan ota_update ota_upgrade
 	reset_reason disconnect_count optical_log
-	ac_current ac_power
+	ac_current_baseline ac_current ac_power
 );
 
 # Compile MQTT topic patterns
