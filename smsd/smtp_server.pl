@@ -505,11 +505,8 @@ sub forward_sms_email {
 		$message =~ s/\r?\n/\r\n/g;
 
 		# Encode UTF-8 flagged string to bytes
-		my $utf8_text = encode('UTF-8', $message);
-		unless (defined $utf8_text) {
-			log_warn("UTF-8 encode failed", {-no_script_name => 1, -custom_tag => 'SMTP' });
-			return;
-		}
+		my $utf8_text = encode('UTF-8', $message)
+			or log_die("UTF-8 encode failed", {-no_script_name => 1, -custom_tag => 'SMTP' });
 
 		# Create proper Email::MIME object
 		my $email = Email::MIME->create(
@@ -520,11 +517,7 @@ sub forward_sms_email {
 			],
 			attributes => { encoding => 'quoted-printable', charset => 'UTF-8' },
 			body       => $utf8_text,
-		);
-		unless ($email) {
-			log_warn("Failed to create Email::MIME object", {-no_script_name => 1, -custom_tag => 'SMTP' });
-			return;
-		}
+		) or log_die("Failed to create Email::MIME object", {-no_script_name => 1, -custom_tag => 'SMTP' });
 
 		# Loop over each recipient and send individually
 		foreach my $recipient (@to_list) {
