@@ -310,7 +310,6 @@ sub evaluate_alarm {
 	# Each alarm notification includes a key used for snoozing.
 	# Reuse existing key if present, otherwise generate a new one.
 	my $snooze_auth_key = $alarm->{snooze_auth_key} || generate_snooze_key();
-	my $quoted_snooze_auth_key = $dbh->quote($snooze_auth_key);
 
 	# --------------------------------------------------
 	# MESSAGE TEMPLATE EXPANSION
@@ -465,7 +464,7 @@ sub evaluate_alarm {
 		$eval_alarm_state,
 		$down_message,
 		$up_message,
-		$quoted_snooze_auth_key
+		$snooze_auth_key
 	);
 }
 
@@ -893,15 +892,16 @@ sub resolve_var {
 # --------------------------
 # Manages state changes, snooze, and exponential backoff for notifications
 sub handle_alarm {
-	my ($alarm, $state, $down, $up, $key) = @_;
+	my ($alarm, $state, $down, $up, $snooze_auth_key) = @_;
 
 	# Basic context
 	my $serial = $alarm->{serial};
 	my $cfg = $alarm_config->{$serial};
 
-	# Quote ID for safe SQL usage
-	my $id   = $dbh->quote($alarm->{id});
-	my $now  = time();
+	# Quote ID and snooze key for safe SQL usage
+	my $id         = $dbh->quote($alarm->{id});
+	my $quoted_key = $dbh->quote($snooze_auth_key);
+	my $now        = time();
 
 	# Number of times this alarm has been triggered (used for backoff logic)
 	my $count = $alarm->{alarm_count} || 0;
@@ -926,7 +926,7 @@ sub handle_alarm {
 		if ($alarm->{alarm_state} == 0) {
 			# Send initial alarm notification immediately
 			sms_send($alarm, $down);
-			push_send($alarm, $down, 1);
+			push_send($alarm, $down, 1, $snooze_auth_key);
 
 			# Reset counter to 1 (first occurrence)
 			$count = 1;
@@ -937,7 +937,7 @@ sub handle_alarm {
 				SET alarm_state=1,
 					last_notification=$now,
 					alarm_count=$count,
-					snooze_auth_key=$key
+					snooze_auth_key=$quoted_key
 				WHERE id=$id
 			]);
 
@@ -967,7 +967,7 @@ sub handle_alarm {
 			if (($alarm->{last_notification} + $interval + $alarm->{snooze}) < $now) {
 				# Send repeated alarm notification
 				sms_send($alarm, $down);
-				push_send($alarm, $down, 1);
+				push_send($alarm, $down, 1, $snooze_auth_key);
 
 				# Increment occurrence count (affects future backoff)
 				$count++;
@@ -979,7 +979,7 @@ sub handle_alarm {
 						alarm_state=1,
 						alarm_count=$count,
 						snooze=0,
-						snooze_auth_key=$key
+						snooze_auth_key=$quoted_key
 					WHERE id=$id
 				]);
 			}
@@ -1216,7 +1216,7 @@ sub sms_send {
 # WEB PUSH HANDLER
 # --------------------------
 sub push_send {
-	my ($alarm, $msg, $is_active) = @_;
+	my ($alarm, $msg, $is_active, $snooze_key) = @_;
 
 	return if defined $alarm->{push_enabled} && !$alarm->{push_enabled};
 	
@@ -1227,11 +1227,13 @@ sub push_send {
 	my $serial   = $alarm->{serial};
 	my $alarm_id = $alarm->{id};
 
+	my $active_key = $snooze_key || $alarm->{snooze_auth_key};
+
 	my $url = "/detail.epl?serial=$serial";
 	my $is_repeating = ($alarm->{repeat} && $alarm->{repeat} > 0) ? 1 : 0;
 
-	if ($is_active && $is_repeating && $alarm->{snooze_auth_key}) {
-		$url = "/snooze.html?" . $alarm->{snooze_auth_key};
+	if ($is_active && $is_repeating && $active_key) {
+		$url = "/snooze.html?" . $active_key;
 	}
 
 	my $title = $msg;
@@ -1256,11 +1258,11 @@ sub push_send {
 			{ action => "view", title => "View Meter", url => "/detail.epl?serial=$serial" }
 		];
 
-		if ($alarm->{snooze_auth_key}) {
+		if ($active_key) {
 			push @{$push_payload{actions}}, {
 				action => "snooze",
 				title  => "Snooze",
-				url    => "/snooze.html?" . $alarm->{snooze_auth_key}
+				url    => "/snooze.html?" . $active_key
 			};
 		}
 	} else {
