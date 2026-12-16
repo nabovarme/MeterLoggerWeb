@@ -1018,9 +1018,9 @@ sub handle_alarm {
 		# --------------------------------------------------
 		# Only clear alarm if condition has remained normal
 		# continuously for alarm_clear_delay seconds
-		# Bypass the 10-minute delay for $offline alarms so they recover instantly
-		my $is_offline = ($alarm->{condition} =~ /\$offline\b/);
-		my $delay = $is_offline ? 0 : $cfg->{alarm_clear_delay};
+		# Bypass the 10-minute delay for $offline and $ac_fault alarms so they recover instantly
+		my $is_instant_clear = ($alarm->{condition} =~ /\$(?:offline|ac_fault)\b/);
+		my $delay = $is_instant_clear ? 0 : $cfg->{alarm_clear_delay};
 
 		if (defined $since && ($now - $since) < $delay) {
 			return; # still within hysteresis window → do nothing
