@@ -47,6 +47,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 	# --- Debian Pre-packaged Perl Modules ---
 	cpanminus \
 	cpanplus \
+	libauthen-sasl-perl \
 	libcgi-pm-perl \
 	libconfig-simple-perl \
 	libcrypt-openssl-rsa-perl \
@@ -62,6 +63,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 	libjson-xs-perl \
 	libcrypt-jwt-perl \
 	liblocal-lib-perl \
+	libmime-base64-perl \
 	libmojolicious-perl \
 	libnet-server-mail-perl \
 	libnet-smtp-server-perl \
