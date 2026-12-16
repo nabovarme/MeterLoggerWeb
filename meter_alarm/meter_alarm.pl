@@ -5,7 +5,8 @@
 #    is continuously closed before being considered valid.
 #
 # 2) Alarm state: cleared only after a stable normal condition for ALARM_CLEAR_DELAY
-#    to prevent rapid alarm flapping due to transient conditions.
+#    to prevent rapid alarm flapping due to transient conditions (with instant clear
+#    bypass for $offline and $ac_fault once median state recovers).
 
 use warnings;
 use strict;
@@ -142,7 +143,6 @@ while (1) {
 	# Core system function:
 	#   loads alarms → resolves state → evaluates → triggers actions
 	process_alarms($run_id);
-	
 
 	# --------------------------------------------------
 	# GRACEFUL SHUTDOWN CHECK
@@ -250,7 +250,7 @@ sub process_alarms {
 					? $alarm->{leakage_delay}
 					: LEAKAGE_DELAY,
 		};
-		
+
 		# --------------------------------------------------
 		# CORE EVALUATION STEP
 		# --------------------------------------------------
@@ -262,7 +262,6 @@ sub process_alarms {
 		# This is the "decision engine" per alarm.
 		evaluate_alarm($alarm, $run_id);
 	}
-
 }
 
 # --------------------------
@@ -660,7 +659,8 @@ sub resolve_var {
 	# --------------------------------------------------
 	# AC CURRENT WATCHDOG FAULT DETECTION
 	# --------------------------------------------------
-	# Returns 1 if latest ac_current_watchdog log entry reports zero_current, 0 otherwise
+	# Evaluates median of the latest 5 ac_current_watchdog entries
+	# (1 = error=zero_current, 0 = otherwise) to prevent single-sample flapping
 	if ($var eq 'ac_fault') {
 		my $sth = $dbh->prepare(q[
 			SELECT param
@@ -668,12 +668,18 @@ sub resolve_var {
 			WHERE serial = ?
 			  AND function = 'ac_current_watchdog'
 			ORDER BY unix_time DESC, id DESC
-			LIMIT 1
+			LIMIT 5
 		]);
 		$sth->execute($serial);
-		my ($param) = $sth->fetchrow_array;
+		my $rows = $sth->fetchall_arrayref;
 
-		return (defined $param && $param =~ /^error=zero_current\b/i) ? 1 : 0;
+		return 0 unless $rows && @$rows;
+
+		my @values = map {
+			(defined $_->[0] && $_->[0] =~ /^error=zero_current\b/i) ? 1 : 0
+		} @$rows;
+
+		return median(@values) ? 1 : 0;
 	}
 
 	# --------------------------------------------------
@@ -830,7 +836,7 @@ sub resolve_var {
 
 		return $delta + 0; # force numeric
 	}
-	
+
 	# --------------------------------------------------
 	# SCHEMA-BASED SENSOR RESOLUTION (samples_cache)
 	# --------------------------------------------------
@@ -1219,7 +1225,7 @@ sub push_send {
 	my ($alarm, $msg, $is_active, $snooze_key) = @_;
 
 	return if defined $alarm->{push_enabled} && !$alarm->{push_enabled};
-	
+
 	my $to = $alarm->{sms_notification};
 	return unless $to;
 	return unless $msg;
