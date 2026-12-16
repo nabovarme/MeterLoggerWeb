@@ -23,6 +23,7 @@ use JSON qw(encode_json decode_json);
 use File::Path qw(make_path);
 use File::Spec;
 use Time::HiRes qw(sleep);
+use Time::Local qw(timelocal);
 use threads;
 use threads::shared;
 
@@ -140,9 +141,22 @@ sub make_ua {
 	return $ua;
 }
 
+sub parse_sms_date_to_epoch {
+	my ($date_str) = @_;
+	return undef unless defined $date_str && $date_str ne '';
+
+	if ($date_str =~ /^\s*(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2}):(\d{2})\s*$/) {
+		my ($year, $mon, $mday, $hour, $min, $sec) = ($1, $2, $3, $4, $5, $6);
+		my $epoch = eval { timelocal($sec, $min, $hour, $mday, $mon - 1, $year) };
+		return $epoch if defined $epoch && !$@;
+	}
+
+	return undef;
+}
+
 # --- Save SMS to db ---
 sub log_sms_to_db {
-	my ($direction, $phone, $message) = @_;
+	my ($direction, $phone, $message, $raw_date) = @_;
 	$phone   ||= '';
 	$message ||= '';
 
@@ -162,12 +176,16 @@ sub log_sms_to_db {
 		}
 	}
 
+	my $ts = ($direction eq 'received')
+		? (parse_sms_date_to_epoch($raw_date) // time())
+		: time();
+
 	eval {
 		my $sth = $dbh_local->prepare(
 			"INSERT INTO sms_messages (direction, phone, message, unix_time)
 			 VALUES (?, ?, ?, ?)"
 		);
-		$sth->execute($direction, $phone, $message, time());
+		$sth->execute($direction, $phone, $message, $ts);
 		log_info("log_sms_to_db called for $phone, direction: $direction", {-no_script_name => 1, -custom_tag => 'SMS'});
 	};
 	if ($@) {
@@ -436,7 +454,8 @@ sub read_sms {
 			log_sms_to_db(
 				'received',
 				$phone,
-				$message
+				$message,
+				$date
 			);
 
 			# Forward via email
