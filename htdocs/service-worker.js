@@ -50,7 +50,7 @@ self.addEventListener('push', function(event) {
 		});
 	}
 
-	// Wait for the notification to show, and catch any OS-level rejections 
+	// Wait for the notification to show, and catch any OS-level rejections
 	// to prevent the worker from crashing if Safari blocks it.
 	event.waitUntil(
 		self.registration.showNotification(payload.title || 'MeterLogger', options)
@@ -73,26 +73,33 @@ self.addEventListener('notificationclick', function(event) {
 
 	event.waitUntil(
 		clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(clientList) {
-			// Safely parse the target URL so we can compare exact paths (fixes the '/' bug)
-			const targetPath = new URL(targetUrl, self.location.origin).pathname;
+			const targetUrlObj = new URL(targetUrl, self.location.origin);
+			const targetFullUrl = targetUrlObj.href;
+			const targetPath = targetUrlObj.pathname;
 
 			for (let i = 0; i < clientList.length; i++) {
 				const client = clientList[i];
-				
+
 				try {
-					const clientPath = new URL(client.url).pathname;
-					// Focus the existing tab if it's already open to the exact intended path
-					if (clientPath === targetPath && 'focus' in client) {
+					const clientUrlObj = new URL(client.url);
+					// Focus the existing tab if it's already open to the exact intended path,
+					// and update query/search parameters when needed.
+					if (clientUrlObj.pathname === targetPath && 'focus' in client) {
+						if (client.url !== targetFullUrl && 'navigate' in client) {
+							return client.navigate(targetFullUrl).then(function(navClient) {
+								return (navClient || client).focus();
+							});
+						}
 						return client.focus();
 					}
 				} catch (e) {
 					console.warn('Could not parse client URL:', client.url);
 				}
 			}
-			
+
 			// Otherwise, open a new window/tab
 			if (clients.openWindow) {
-				return clients.openWindow(targetUrl);
+				return clients.openWindow(targetFullUrl);
 			}
 		})
 	);
