@@ -5,17 +5,26 @@ use warnings;
 use utf8;
 use DBI;
 
-# Keep a persistent lexical handle cache across requests in the mod_perl worker
-our $cached_dbh;
+# Keep a persistent lexical handle cache per process and thread (e.g. mod_perl or threads)
+my %dbh_cache;
+
+sub _conn_key {
+	my $tid = ($INC{'threads.pm'} && threads->can('tid')) ? threads->tid() : 0;
+	return "$$:$tid";
+}
 
 sub my_connect {
-	# 1. Fast path: check if our global connection is alive and kicking
-	if ($cached_dbh && $cached_dbh->ping) {
-		return $cached_dbh;
+	my $key = _conn_key();
+
+	# 1. Fast path: check if our connection for this process/thread is alive and kicking
+	if (my $dbh = $dbh_cache{$key}) {
+		return $dbh if eval { $dbh->ping };
+		eval { $dbh->disconnect };
+		delete $dbh_cache{$key};
 	}
 
-	# 2. Slow path: connect_cached automatically creates or revives identical handles
-	my $dbh = DBI->connect_cached(
+	# 2. Slow path: open a dedicated connection for this process/thread
+	my $dbh = DBI->connect(
 		'dbi:mysql:',
 		'',
 		'',
@@ -23,6 +32,7 @@ sub my_connect {
 			mysql_read_default_file => '/etc/mysql/my.cnf', 
 			mysql_auto_reconnect    => 1, 
 			mysql_enable_utf8mb4    => 1,
+			InactiveDestroy         => 1,
 			PrintError              => 0,
 			RaiseError              => 0,
 		}
@@ -33,7 +43,7 @@ sub my_connect {
 		return undef;
 	}
 	
-	$cached_dbh = $dbh;
+	$dbh_cache{$key} = $dbh;
 	return $dbh;
 }
 

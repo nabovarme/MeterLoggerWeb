@@ -142,12 +142,18 @@ sub make_ua {
 
 # --- Save SMS to db ---
 sub log_sms_to_db {
-	my ($dbh_thread, $direction, $phone, $message) = @_;
-	$dbh_thread ||= $dbh;
+	my ($direction, $phone, $message) = @_;
 	$phone   ||= '';
 	$message ||= '';
 
 	return unless $direction;  # 'sent' or 'received'
+
+	my $dbh_local = Nabovarme::Db->my_connect;
+	unless ($dbh_local) {
+		log_warn("Failed log_sms_to_db for $phone, direction: $direction, error=no DB handle",
+			{-no_script_name => 1, -custom_tag => 'SMS'});
+		return;
+	}
 
 	if ($phone) {
 		my $phone_obj = Nabovarme::Number::Phone->new($phone);
@@ -157,7 +163,7 @@ sub log_sms_to_db {
 	}
 
 	eval {
-		my $sth = $dbh_thread->prepare(
+		my $sth = $dbh_local->prepare(
 			"INSERT INTO sms_messages (direction, phone, message, unix_time)
 			 VALUES (?, ?, ?, ?)"
 		);
@@ -188,7 +194,6 @@ sub send_sms {
 
 		# Log to DB
 		log_sms_to_db(
-			$dbh,
 			'sent',
 			$phone,
 			$message
@@ -258,7 +263,7 @@ sub send_sms {
 
 			if ($resp_json->{success}) {
 				# --- Log success to DB ---
-				log_sms_to_db($dbh, 'sent', $phone, $message);
+				log_sms_to_db('sent', $phone, $message);
 
 				log_info("✔ SMS to $phone sent successfully", {-no_script_name => 1, -custom_tag => 'SMS OUT'});
 				$success = 1;
@@ -308,8 +313,6 @@ sub send_sms {
 
 # --- Read SMS periodically ---
 sub read_sms {
-	my ($dbh_thread) = @_;
-
 	# Redis-based lock
 	while (!$redis->set(REDIS_BUSY_KEY, 1, "NX", "EX", $redis_busy_key_expire_time)) {
 		sleep(1);
@@ -431,7 +434,6 @@ sub read_sms {
 
 			# --- Log received message to DB ---
 			log_sms_to_db(
-				$dbh_thread,
 				'received',
 				$phone,
 				$message
@@ -586,12 +588,8 @@ sub forward_sms_email {
 # --- Background thread to read SMS ---
 unless ($dry_run) {
 	threads->create(sub {
-		# Each thread has its own DB connection
-		my $dbh_thread = Nabovarme::Db->my_connect;
-		log_die("DB connection failed in SMS thread", {-no_script_name => 1}) unless $dbh_thread;
-
 		while (1) {
-			read_sms($dbh_thread);
+			read_sms();
 			sleep(10);
 		}
 	})->detach();
@@ -713,7 +711,7 @@ while (my $client = $socket->accept()) {
 			log_info("✔ SMS to $dest sent successfully", {-no_script_name => 1, -custom_tag => 'SMS OUT' });
 			return 1;
 		} else {
-			log_warn("❌ SMS to $dest failed: $@", {-no_script_name => 1, -custom_tag => 'SMS OUT'});
+			log_warn("❌ SMS to $dest failed", {-no_script_name => 1, -custom_tag => 'SMS OUT'});
 			$smtp->reply(421, "SMS gateway temporarily down");
 			return 0;
 		}

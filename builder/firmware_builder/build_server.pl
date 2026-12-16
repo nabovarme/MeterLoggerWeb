@@ -299,6 +299,7 @@ sub process_build {
 
 	my $dbh = Nabovarme::Db->my_connect
 		or die "DB connection failed";
+	$dbh->{mysql_auto_reconnect} = 1;
 
 	my $sth = $dbh->prepare("
 		SELECT `serial`, `info`, `sw_version`, `key`
@@ -434,6 +435,7 @@ sub run_docker_build {
 	eval {
 		my $dbh = Nabovarme::Db->my_connect
 			or die "DB connection failed";
+		$dbh->{mysql_auto_reconnect} = 1;
 
 		my $sth = $dbh->prepare("SELECT `key` FROM meters WHERE serial = ?");
 		$sth->execute($serial);
