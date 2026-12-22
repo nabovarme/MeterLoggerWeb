@@ -30,6 +30,7 @@ use Nabovarme::APIFirmwareRebuildProgress;
 use Nabovarme::APIOtaFirmware;
 use Nabovarme::APIPushSubscribe;
 use Nabovarme::APIVapidKey;
+use Nabovarme::APINotifications;
 use Nabovarme::APINotificationSettings;
 use Nabovarme::Number::Phone;
 

@@ -147,7 +147,14 @@ sub send_notification_to_phone {
 			$dbh->do(qq[
 				INSERT INTO push_messages (phone, title, message, url, devices_reached, unix_time)
 				VALUES (?, ?, ?, ?, ?, ?)
-			], undef, $phone, $payload_data{title}, $payload_data{body}, $payload_data{url}, $sent_count, time());
+			], undef,
+				$phone,
+				$payload_data{title},
+				$payload_data{body},
+				$payload_data{url},
+				$sent_count,
+				time()
+			);
 		};
 		if ($@) {
 			warn "[Nabovarme::Push Error] Could not save push message to push_messages: $@\n";
