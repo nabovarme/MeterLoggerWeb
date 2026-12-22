@@ -14,12 +14,20 @@ const SNOOZE_STEPS = [
 	{ label: '7 days', seconds: 604800 }
 ];
 
+function updateDeleteAllState() {
+	const btn = document.getElementById('delete-all-btn');
+	if (!btn) return;
+	const count = document.querySelectorAll('#list .swipe-row').length;
+	btn.disabled = count === 0;
+}
+
 async function loadNotifications() {
 	const list = document.getElementById('list');
 	try {
 		const res = await fetch('/api/notifications', { credentials: 'include' });
 		if (res.status === 403) {
 			list.innerHTML = '<div class="empty">You are not logged in.</div>';
+			updateDeleteAllState();
 			return;
 		}
 		const data = await res.json();
@@ -27,13 +35,16 @@ async function loadNotifications() {
 
 		if (!items.length) {
 			list.innerHTML = '<div class="empty">No new notifications</div>';
+			updateDeleteAllState();
 			return;
 		}
 
 		list.innerHTML = '';
 		items.forEach(item => list.appendChild(createRow(item)));
+		updateDeleteAllState();
 	} catch (err) {
 		list.innerHTML = '<div class="empty">Failed to load notifications.</div>';
+		updateDeleteAllState();
 	}
 }
 
@@ -127,13 +138,36 @@ async function snoozeAlarm(authKey, seconds, card) {
 
 async function dismissItem(id, row) {
 	row.style.opacity = '0';
-	setTimeout(() => row.remove(), 200);
+	setTimeout(() => {
+		row.remove();
+		const list = document.getElementById('list');
+		if (!list.querySelector('.swipe-row')) {
+			list.innerHTML = '<div class="empty">No new notifications</div>';
+		}
+		updateDeleteAllState();
+	}, 200);
 	await fetch('/api/notifications', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'include',
 		body: JSON.stringify({ id: Number(id) })
 	});
+}
+
+async function dismissAll() {
+	if (!confirm('Delete all notifications from the list?')) return;
+
+	const res = await fetch('/api/notifications', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		credentials: 'include',
+		body: JSON.stringify({ all: true })
+	});
+
+	if (res.ok) {
+		document.getElementById('list').innerHTML = '<div class="empty">No new notifications</div>';
+		updateDeleteAllState();
+	}
 }
 
 function attachSwipe(card, onFullSwipe) {

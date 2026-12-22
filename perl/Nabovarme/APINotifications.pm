@@ -95,12 +95,21 @@ sub handler {
 		return Apache2::Const::OK;
 	}
 
-	# POST: Soft-delete (swipe away from list, keep in DB history)
+	# POST: Soft-delete single notification ({ id }) or all ({ all: true })
 	if ($r->method eq 'POST') {
 		my $body = '';
 		my $len = $r->headers_in->{'Content-Length'} || 0;
 		$r->read($body, $len) if $len > 0;
 		my $data = eval { decode_json($body) } || {};
+
+		if ($data->{all}) {
+			$dbh->do(
+				q[UPDATE push_messages SET dismissed = 1 WHERE phone = ? AND dismissed = 0],
+				undef, $phone
+			);
+			$r->print(encode_json({ success => 1 }));
+			return Apache2::Const::OK;
+		}
 
 		my $id = $data->{id};
 		unless ($id && $id =~ /^\d+$/) {
