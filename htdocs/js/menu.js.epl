@@ -31,6 +31,7 @@ const menuItems = [
 	{ text: "Valve control", href: "/valve_control.epl" },
 [$ if ($is_admin)$]
 	{ text: "Firmware flasher", href: "/flasher/index.html" },
+	{ text: "Debug LED decoder", href: "/led_decoder/" },
 	{ text: "Settings", href: "/notification_settings.html" },
 	{ text: "About", href: "/about.epl" },
 [$endif$]
