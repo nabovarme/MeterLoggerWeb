@@ -1229,11 +1229,11 @@ sub push_send {
 
 	my $active_key = $snooze_key || $alarm->{snooze_auth_key};
 
-	my $url = "/detail.epl?serial=$serial";
+	my $url = "/notifications.html";
 	my $is_repeating = ($alarm->{repeat} && $alarm->{repeat} > 0) ? 1 : 0;
 
 	if ($is_active && $is_repeating && $active_key) {
-		$url = "/snooze.html?" . $active_key;
+		$url = "/notifications.html?key=" . $active_key;
 	}
 
 	my $title = $msg;
