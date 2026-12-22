@@ -1,18 +1,65 @@
 const params = new URLSearchParams(window.location.search);
 const highlightKey = params.get('key') || '';
+const MAX_SNOOZE_SEC = 31536000; // 1 year
 
-const SNOOZE_STEPS = [
-	{ label: '15 minutes', seconds: 900 },
-	{ label: '30 minutes', seconds: 1800 },
-	{ label: '1 hour', seconds: 3600 },
-	{ label: '2 hours', seconds: 7200 },
-	{ label: '4 hours', seconds: 14400 },
-	{ label: '8 hours', seconds: 28800 },
-	{ label: '12 hours', seconds: 43200 },
-	{ label: '24 hours', seconds: 86400 },
-	{ label: '2 days', seconds: 172800 },
-	{ label: '7 days', seconds: 604800 }
-];
+// Human-readable duration (mirrors snooze.html / Perl human_duration)
+function humanDuration(seconds) {
+	if (seconds === undefined || seconds === null) return '';
+
+	if (seconds >= 31536000) {
+		return '1 year';
+	}
+
+	let value, unit;
+	if (seconds < 60) {
+		value = seconds;
+		unit = 'second';
+	} else if (seconds < 3600) {
+		value = Math.floor(seconds / 60);
+		unit = 'minute';
+	} else if (seconds < 86400) {
+		value = Math.floor(seconds / 3600);
+		unit = 'hour';
+	} else if (seconds < 604800) {
+		value = Math.floor(seconds / 86400);
+		unit = 'day';
+	} else if (seconds < 2678400) {
+		value = Math.floor(seconds / 604800);
+		unit = 'week';
+	} else {
+		value = Math.floor(seconds / 2678400);
+		unit = 'month';
+	}
+
+	if (value !== 1) unit += 's';
+	return `${value} ${unit}`;
+}
+
+// Snap seconds to nearest display unit (mirrors snooze.html)
+function snapToFormatted(seconds) {
+	if (seconds < 3600) return Math.round(seconds / 60) * 60;
+	if (seconds < 86400) return Math.round(seconds / 3600) * 3600;
+	if (seconds < 604800) return Math.round(seconds / 86400) * 86400;
+	if (seconds < 2678400) return Math.round(seconds / 604800) * 604800;
+	if (seconds < 31536000) return Math.round(seconds / 2678400) * 2678400;
+	return Math.round(seconds / 31536000) * 31536000;
+}
+
+// Logarithmic slider (0-100) <-> seconds conversion
+function sliderToSeconds(value, minSnoozeSec) {
+	const safeMin = Math.max(Number(minSnoozeSec) || 60, 1);
+	const scale = value / 100;
+	return Math.round(safeMin * Math.pow(MAX_SNOOZE_SEC / safeMin, scale));
+}
+
+function secondsToSlider(seconds, minSnoozeSec) {
+	const sec = Number(seconds) || 0;
+	const safeMin = Math.max(Number(minSnoozeSec) || 60, 1);
+	if (sec <= safeMin) return 0;
+
+	const pos = Math.log(sec / safeMin) / Math.log(MAX_SNOOZE_SEC / safeMin) * 100;
+	return (isNaN(pos) || !isFinite(pos)) ? 0 : Math.min(100, Math.max(0, pos));
+}
 
 function updateDeleteAllState() {
 	const btn = document.getElementById('delete-all-btn');
@@ -62,15 +109,33 @@ function createRow(item) {
 	const card = document.createElement('div');
 	card.className = 'card' + (highlightKey && item.snooze_auth_key === highlightKey ? ' highlight' : '');
 
-	const defaultIndex = getClosestStepIndex(item.default_snooze || 1800);
+	// Calculate per-alarm minSnoozeSec and initial snooze value (mirrors snooze.html)
+	const repeatSec = Number(item.repeat) || 0;
+	const minSnoozeSec = repeatSec > 0 ? repeatSec : 60;
+	let snoozeVal = Number(item.snooze) || 0;
+	let isDefault = false;
+
+	if (snoozeVal === 0 && Number(item.default_snooze) > 0) {
+		snoozeVal = Number(item.default_snooze);
+		isDefault = true;
+	}
+	if (snoozeVal < minSnoozeSec) {
+		snoozeVal = minSnoozeSec;
+	}
+	const initialSnooze = snapToFormatted(snoozeVal);
+	const initialSliderPos = secondsToSlider(initialSnooze, minSnoozeSec);
+	const initialLabel = isDefault
+		? `${humanDuration(initialSnooze)} (slide to set)`
+		: humanDuration(initialSnooze);
+
 	const snoozePanel = hasSnooze ? `
-		<div class="snooze-panel">
+		<div class="snooze-panel${isDefault ? ' default-state' : ''}">
 			<div class="snooze-header">
 				<span>Snooze</span>
-				<span class="snooze-label">${SNOOZE_STEPS[defaultIndex].label}</span>
+				<span class="snooze-label">${escapeHtml(initialLabel)}</span>
 			</div>
 			<div class="snooze-controls">
-				<input type="range" class="snooze-slider" min="0" max="${SNOOZE_STEPS.length - 1}" step="1" value="${defaultIndex}">
+				<input type="range" class="snooze-slider" min="0" max="100" step="1" value="${initialSliderPos}">
 			</div>
 		</div>
 	` : '';
@@ -86,16 +151,30 @@ function createRow(item) {
 	`;
 
 	if (hasSnooze) {
+		const panel = card.querySelector('.snooze-panel');
 		const slider = card.querySelector('.snooze-slider');
 		const label = card.querySelector('.snooze-label');
 
 		slider.addEventListener('input', () => {
-			label.textContent = SNOOZE_STEPS[Number(slider.value)].label;
+			let seconds = sliderToSeconds(parseInt(slider.value, 10), minSnoozeSec);
+			seconds = snapToFormatted(seconds);
+			label.textContent = humanDuration(seconds);
 		});
 
 		slider.addEventListener('change', () => {
-			const seconds = SNOOZE_STEPS[Number(slider.value)].seconds;
+			let seconds = sliderToSeconds(parseInt(slider.value, 10), minSnoozeSec);
+			seconds = snapToFormatted(seconds);
+
+			label.textContent = humanDuration(seconds);
 			snoozeAlarm(item.snooze_auth_key, seconds, card);
+			slider.value = secondsToSlider(seconds, minSnoozeSec);
+
+			if (isDefault) {
+				isDefault = false;
+				panel.classList.remove('default-state');
+			}
+
+			if (navigator.vibrate) navigator.vibrate(20);
 		});
 	}
 
@@ -106,28 +185,15 @@ function createRow(item) {
 	return row;
 }
 
-function getClosestStepIndex(seconds) {
-	let closest = 0;
-	let minDiff = Math.abs(SNOOZE_STEPS[0].seconds - Number(seconds));
-	for (let i = 1; i < SNOOZE_STEPS.length; i++) {
-		const diff = Math.abs(SNOOZE_STEPS[i].seconds - Number(seconds));
-		if (diff < minDiff) {
-			minDiff = diff;
-			closest = i;
-		}
-	}
-	return closest;
-}
-
 async function snoozeAlarm(authKey, seconds, card) {
 	const status = card.querySelector('.status');
 	try {
-		const res = await fetch(`/api/snooze/${encodeURIComponent(authKey)}/${seconds}`);
+		const res = await fetch(`/api/snooze/${encodeURIComponent(authKey)}/${encodeURIComponent(seconds)}`);
 		const data = await res.json();
 		if (data.authorized) {
-			status.textContent = `Snoozed for ${data.alarm.snooze_human}`;
+			status.textContent = `Snoozed for ${data.alarm.snooze_human || humanDuration(seconds)}.`;
 		} else {
-			status.textContent = 'Could not snooze this alarm.';
+			status.textContent = data.error || 'Could not snooze this alarm.';
 		}
 	} catch (e) {
 		status.textContent = 'Network error while snoozing.';

@@ -65,7 +65,7 @@ sub handler {
 			my @key_list = keys %keys;
 			my $placeholders = join(',', ('?') x @key_list);
 			my $sth_alarms = $dbh->prepare(qq[
-				SELECT snooze_auth_key, default_snooze, snooze, alarm_state
+				SELECT snooze_auth_key, default_snooze, snooze, alarm_state, `repeat`
 				FROM alarms
 				WHERE snooze_auth_key IN ($placeholders)
 			]);
@@ -83,10 +83,12 @@ sub handler {
 					$item->{default_snooze} = $a->{default_snooze};
 					$item->{snooze}         = $a->{snooze};
 					$item->{alarm_state}    = $a->{alarm_state};
+					$item->{repeat}         = $a->{repeat};
 				} else {
 					$item->{default_snooze} = undef;
 					$item->{snooze}         = undef;
 					$item->{alarm_state}    = undef;
+					$item->{repeat}         = undef;
 				}
 			}
 		}
