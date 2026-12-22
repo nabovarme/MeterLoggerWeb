@@ -413,6 +413,7 @@ DROP TABLE IF EXISTS `push_messages`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `push_messages` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
+  `dismissed` tinyint(1) NOT NULL DEFAULT 0,
   `phone` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
   `message` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
