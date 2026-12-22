@@ -71,7 +71,6 @@ function createRow(item) {
 			</div>
 			<div class="snooze-controls">
 				<input type="range" class="snooze-slider" min="0" max="${SNOOZE_STEPS.length - 1}" step="1" value="${defaultIndex}">
-				<button class="btn confirm">Snooze</button>
 			</div>
 		</div>
 	` : '';
@@ -89,13 +88,12 @@ function createRow(item) {
 	if (hasSnooze) {
 		const slider = card.querySelector('.snooze-slider');
 		const label = card.querySelector('.snooze-label');
-		const confirmBtn = card.querySelector('.btn.confirm');
 
 		slider.addEventListener('input', () => {
 			label.textContent = SNOOZE_STEPS[Number(slider.value)].label;
 		});
 
-		confirmBtn.addEventListener('click', () => {
+		slider.addEventListener('change', () => {
 			const seconds = SNOOZE_STEPS[Number(slider.value)].seconds;
 			snoozeAlarm(item.snooze_auth_key, seconds, card);
 		});
