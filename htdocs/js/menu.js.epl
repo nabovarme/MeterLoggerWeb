@@ -286,7 +286,7 @@ function initNotificationsOverlay() {
 			transform: translateY(0);
 		}
 		#notif-overlay-handle-area {
-			padding: 10px 0 14px;
+			padding: 12px 0 18px;
 			display: flex;
 			justify-content: center;
 			align-items: center;
@@ -359,22 +359,24 @@ function initNotificationsOverlay() {
 
 	backdrop.addEventListener("click", window.closeNotificationsOverlay);
 
-	// 4. Swipe up on bottom handle to close
+	// 4. Drag up on bottom handle to close (works with both mouse and touch)
 	let dragStartY = 0;
 	let dragCurrentY = 0;
 	let isDragging = false;
 
-	handleArea.addEventListener("touchstart", (e) => {
+	handleArea.addEventListener("pointerdown", (e) => {
 		if (!panel.classList.contains("open")) return;
-		dragStartY = e.touches[0].clientY;
+		dragStartY = e.clientY;
 		dragCurrentY = 0;
 		isDragging = true;
 		panel.style.transition = "none";
-	}, { passive: true });
+		handleArea.style.cursor = "grabbing";
+		handleArea.setPointerCapture(e.pointerId);
+	});
 
-	handleArea.addEventListener("touchmove", (e) => {
+	handleArea.addEventListener("pointermove", (e) => {
 		if (!isDragging) return;
-		const dy = e.touches[0].clientY - dragStartY;
+		const dy = e.clientY - dragStartY;
 		if (dy < 0) {
 			dragCurrentY = dy;
 			panel.style.transform = `translateY(${dy}px)`;
@@ -385,12 +387,16 @@ function initNotificationsOverlay() {
 			panel.style.transform = "translateY(0)";
 			backdrop.style.opacity = "";
 		}
-	}, { passive: true });
+	});
 
-	handleArea.addEventListener("touchend", () => {
+	function endDrag(e) {
 		if (!isDragging) return;
 		isDragging = false;
 		panel.style.transition = "";
+		handleArea.style.cursor = "";
+		if (e && handleArea.hasPointerCapture && handleArea.hasPointerCapture(e.pointerId)) {
+			handleArea.releasePointerCapture(e.pointerId);
+		}
 
 		if (dragCurrentY < -90) {
 			window.closeNotificationsOverlay();
@@ -399,7 +405,10 @@ function initNotificationsOverlay() {
 			backdrop.style.opacity = "";
 		}
 		dragCurrentY = 0;
-	});
+	}
+
+	handleArea.addEventListener("pointerup", endDrag);
+	handleArea.addEventListener("pointercancel", endDrag);
 
 	// Listen for close button inside notifications.html iframe
 	window.addEventListener("message", (e) => {
