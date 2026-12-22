@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="da">
+<html lang="en">
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-	<title>Notifikationer</title>
+	<title>Notifications</title>
 	<style>
 		:root {
 			--bg: #f2f2f7;
@@ -11,6 +11,7 @@
 			--text: #1c1c1e;
 			--muted: #6e6e73;
 			--accent: #007aff;
+			--snooze: #ff9500;
 			--danger: #ff3b30;
 			--border: #e5e5ea;
 		}
@@ -106,32 +107,50 @@
 			font-size: 14px;
 			color: #3a3a3c;
 			line-height: 1.35;
-			margin-bottom: 10px;
 		}
 
-		.actions {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 6px;
-			padding-top: 8px;
+		/* Inline custom snooze slider */
+		.snooze-panel {
+			margin-top: 12px;
+			padding-top: 10px;
 			border-top: 1px solid var(--border);
+		}
+		.snooze-header {
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			font-size: 13px;
+			font-weight: 600;
+			margin-bottom: 6px;
+		}
+		.snooze-label {
+			color: var(--snooze);
+		}
+		.snooze-controls {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+		}
+		.snooze-slider {
+			flex: 1;
+			margin: 0;
+			accent-color: var(--snooze);
 		}
 		.btn {
 			border: none;
 			border-radius: 10px;
-			padding: 6px 11px;
+			padding: 7px 14px;
 			font-size: 13px;
 			font-weight: 600;
-			background: #e5f1ff;
-			color: var(--accent);
 			cursor: pointer;
+			white-space: nowrap;
 		}
 		.btn:active {
 			opacity: 0.7;
 		}
-		.btn.secondary {
-			background: #f2f2f7;
-			color: var(--text);
+		.btn.confirm {
+			background: var(--snooze);
+			color: #fff;
 		}
 		.status {
 			font-size: 12px;
@@ -149,8 +168,8 @@
 </head>
 <body>
 	<header>
-		<h1>Notifikationer</h1>
-		<button class="refresh-btn" onclick="loadNotifications()">Opdater</button>
+		<h1>Notifications</h1>
+		<button class="refresh-btn" onclick="loadNotifications()">Refresh</button>
 	</header>
 
 	<div id="list" class="list"></div>
