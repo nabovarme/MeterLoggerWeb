@@ -206,7 +206,7 @@ function createRow(item) {
 		});
 	}
 
-	attachSwipe(card, () => dismissItem(item.id, row));
+	attachSwipe(row, card, () => dismissItem(item.id, row));
 
 	row.appendChild(del);
 	row.appendChild(card);
@@ -262,13 +262,18 @@ async function dismissAll() {
 	}
 }
 
-function attachSwipe(card, onFullSwipe) {
+function attachSwipe(row, card, onFullSwipe) {
 	let startX = 0;
 	let currentX = 0;
 	let dragging = false;
+	let snapBackTimer = null;
 
 	card.addEventListener('touchstart', e => {
 		if (e.target.closest('input[type="range"], button')) return;
+		if (snapBackTimer) {
+			clearTimeout(snapBackTimer);
+			snapBackTimer = null;
+		}
 		startX = e.touches[0].clientX;
 		dragging = true;
 		card.style.transition = 'none';
@@ -278,11 +283,13 @@ function attachSwipe(card, onFullSwipe) {
 		if (!dragging) return;
 		const dx = e.touches[0].clientX - startX;
 		if (dx < 0) {
+			row.classList.add('swiping');
 			currentX = Math.max(dx, -160);
 			card.style.transform = `translateX(${currentX}px)`;
 		} else {
 			currentX = 0;
 			card.style.transform = 'translateX(0)';
+			row.classList.remove('swiping');
 		}
 	}, { passive: true });
 
@@ -291,12 +298,18 @@ function attachSwipe(card, onFullSwipe) {
 		dragging = false;
 		card.style.transition = 'transform 0.2s ease';
 		if (currentX < -130) {
+			row.classList.add('swiping');
 			card.style.transform = 'translateX(-100%)';
 			onFullSwipe();
 		} else if (currentX < -45) {
+			row.classList.add('swiping');
 			card.style.transform = 'translateX(-92px)';
 		} else {
 			card.style.transform = 'translateX(0)';
+			snapBackTimer = setTimeout(() => {
+				row.classList.remove('swiping');
+				snapBackTimer = null;
+			}, 200);
 		}
 		currentX = 0;
 	});
