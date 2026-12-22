@@ -89,7 +89,16 @@ async function loadNotifications() {
 			return;
 		}
 		const data = await res.json();
-		const items = data.notifications || [];
+		const allItems = data.notifications || [];
+
+		// Keep only the latest notification per alarm (API returns unix_time DESC)
+		const seenAlarms = new Set();
+		const items = allItems.filter(item => {
+			if (!item.snooze_auth_key) return true;
+			if (seenAlarms.has(item.snooze_auth_key)) return false;
+			seenAlarms.add(item.snooze_auth_key);
+			return true;
+		});
 
 		if (!items.length) {
 			list.innerHTML = '<div class="empty">No new notifications</div>';
