@@ -8,19 +8,18 @@
 	<script src="/js/menu.js.epl"></script>
 	<style>
 		* { box-sizing: border-box; }
-		body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 64px 20px 20px; max-width: 1120px; margin: 0 auto; background: #f4f4f9; color: #333; }
+		body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 20px; max-width: 1120px; margin: 0 auto; background: #f4f4f9; color: #333; }
 		.panel { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-bottom: 20px; }
 		h1 { margin-top: 0; margin-bottom: 14px; font-size: 1.45rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-		.subtitle-badge { font-size: 0.8rem; font-weight: normal; color: #555; background: #eef2f7; padding: 4px 10px; border-radius: 12px; }
 		.controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 		input[type="file"] { flex-grow: 1; min-width: 200px; }
 		input[type="number"], select { padding: 5px 7px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.9rem; }
 		input[type="number"] { width: 74px; }
-		button { background: #007bf5; color: white; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
-		button:hover:not(:disabled) { background: #0066cc; }
+		button:not(.burger) { background: #007bf5; color: white; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+		button:not(.burger):hover:not(:disabled) { background: #0066cc; }
 		button.secondary { background: #eef1f5; color: #333; border: 1px solid #ccd2da; }
 		button.secondary:hover:not(:disabled) { background: #e1e6ed; }
-		button:disabled { background: #ccc; color: #fff; cursor: not-allowed; border-color: transparent; }
+		button:not(.burger):disabled { background: #ccc; color: #fff; cursor: not-allowed; border-color: transparent; }
 		.drop-hint { font-size: 0.84rem; color: #666; margin-bottom: 16px; }
 
 		.workspace { display: grid; grid-template-columns: minmax(340px, 500px) 1fr; gap: 18px; align-items: start; margin-bottom: 12px; }
@@ -31,62 +30,7 @@
 
 		/* iOS & Mobile Scaling Fixes */
 		@media (max-width: 600px) {
-			body { padding: 60px 12px 12px; }
-			.panel { padding: 14px; }
-			h1 { font-size: 1.25rem; flex-direction: column; align-items: flex-start; }
-			.grid-2 { grid-template-columns: 1fr !important; gap: 10px !important; }
-			
-			/* Enforce 16px font size on inputs to prevent iOS Safari auto-zoom on focus */
-			input[type="number"], select, input[type="file"] { font-size: 16px !important; }
-			.field-inputs input[type="number"] { width: 80px; }
-			
-			.controls { align-items: stretch; }
-			.controls input[type="file"] { min-width: 0; width: 100%; }
-			.scrubber-row { flex-wrap: wrap; }
-			.scrubber-row button, .signal-controls button { padding: 8px 12px; font-size: 0.95rem; }
-			
-			.drop-overlay-box { padding: 24px; font-size: 1rem; margin: 20px; }
-		}
-
-		.preview-card { padding: 12px; background: #f8f9fb; border: 1px solid #e1e4e8; border-radius: 6px; display: flex; flex-direction: column; gap: 10px; }
-		.canvas-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border: 1px solid #bbb; border-radius: 4px; overflow: hidden; }
-		.canvas-wrap canvas { width: 100%; height: 100%; display: block; imageHere is the full updated HTML page with the burger menu stylesheet and `/js/menu.js.epl` included in `<head>`, and 64px top padding on `body` so the floating burger button doesn't overlap the title:
-
-```html
-<!DOCTYPE html>
-<html lang="en">
-<head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-	<title>MeterLogger Optical LED Decoder</title>
-	<link rel="stylesheet" href="/css/menu.css">
-	<script src="/js/menu.js.epl"></script>
-	<style>
-		* { box-sizing: border-box; }
-		body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 20px; padding-top: 64px; max-width: 1120px; margin: 0 auto; background: #f4f4f9; color: #333; }
-		.panel { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-bottom: 20px; }
-		h1 { margin-top: 0; margin-bottom: 14px; font-size: 1.45rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-		.subtitle-badge { font-size: 0.8rem; font-weight: normal; color: #555; background: #eef2f7; padding: 4px 10px; border-radius: 12px; }
-		.controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
-		input[type="file"] { flex-grow: 1; min-width: 200px; }
-		input[type="number"], select { padding: 5px 7px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.9rem; }
-		input[type="number"] { width: 74px; }
-		button { background: #007bf5; color: white; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
-		button:hover:not(:disabled) { background: #0066cc; }
-		button.secondary { background: #eef1f5; color: #333; border: 1px solid #ccd2da; }
-		button.secondary:hover:not(:disabled) { background: #e1e6ed; }
-		button:disabled { background: #ccc; color: #fff; cursor: not-allowed; border-color: transparent; }
-		.drop-hint { font-size: 0.84rem; color: #666; margin-bottom: 16px; }
-
-		.workspace { display: grid; grid-template-columns: minmax(340px, 500px) 1fr; gap: 18px; align-items: start; margin-bottom: 12px; }
-		
-		@media (max-width: 860px) {
-			.workspace { grid-template-columns: 1fr; }
-		}
-
-		/* iOS & Mobile Scaling Fixes */
-		@media (max-width: 600px) {
-			body { padding: 12px; padding-top: 64px; }
+			body { padding: 12px; }
 			.panel { padding: 14px; }
 			h1 { font-size: 1.25rem; flex-direction: column; align-items: flex-start; }
 			.grid-2 { grid-template-columns: 1fr !important; gap: 10px !important; }
@@ -201,10 +145,7 @@
 </div>
 
 <div class="panel">
-	<h1>
-		Optical LED Manchester Decoder
-		<span class="subtitle-badge">WebCodecs + Live ROI Tracker</span>
-	</h1>
+	<h1>Optical LED Manchester Decoder</h1>
 
 	<div class="controls">
 		<input type="file" id="videoInput" accept="video/*">
