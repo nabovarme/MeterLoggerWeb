@@ -24,7 +24,8 @@ const menuItems = [
 	{ text: "Map", href: "/map/" },
 	{ text: "Network", href: "/network.html" },
 	{ text: "Payments pending", href: "/payments_pending.html" },
-	{ text: "SMS sent", href: "/sms_sent.html" },
+	{ text: "Messages sent", href: "/sms_sent.html" },
+	{ text: "Notifications", href: "/notifications.html", overlay: true },
 	{ text: "Alarms", href: "/alarms.html" },
 	{ text: "Wi-Fi pending", href: "/wifi_pending.html" },
 	{ text: "User log", href: "/users.epl" },
@@ -68,7 +69,13 @@ function insertMenu() {
 			a.dataset.text = item.text;
 			a.innerHTML = item.text;
 			a.tabIndex = -1;
-			a.addEventListener("click", () => {
+			a.addEventListener("click", (e) => {
+				if (item.overlay && typeof window.openNotificationsOverlay === "function") {
+					e.preventDefault();
+					closeMenu();
+					window.openNotificationsOverlay();
+					return;
+				}
 				sessionStorage.setItem("force_scroll_top", "1");
 				closeMenu();
 			});
@@ -101,6 +108,16 @@ function insertMenu() {
 
 		// Ignore if modifier keys are pressed
 		if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+		// Do not intercept typing when the notifications overlay is open
+		const notifPanel = document.getElementById("notif-overlay-panel");
+		if (notifPanel && notifPanel.classList.contains("open")) {
+			if (e.key === "Escape" && typeof window.closeNotificationsOverlay === "function") {
+				e.preventDefault();
+				window.closeNotificationsOverlay();
+			}
+			return;
+		}
 
 		const menuEl = document.getElementById("menu");
 		const links = Array.from(menuEl.querySelectorAll("a"));
@@ -223,8 +240,149 @@ function closeMenu() {
 	});
 }
 
-// Initialize menu
-document.addEventListener("DOMContentLoaded", insertMenu);
-[$else$]
+// Initialize iOS-style slide-up notifications overlay
+function initNotificationsOverlay() {
+	if (window.top !== window.self) return; // Do not inject inside iframe
+
+	// 1. Inject overlay styles (iOS slide-up sheet)
+	const style = document.createElement("style");
+	style.textContent = `
+		#notif-overlay-backdrop {
+			position: fixed;
+			inset: 0;
+			background: rgba(0, 0, 0, 0.35);
+			backdrop-filter: blur(8px);
+			-webkit-backdrop-filter: blur(8px);
+			z-index: 9998;
+			opacity: 0;
+			pointer-events: none;
+			transition: opacity 0.28s ease;
+		}
+		#notif-overlay-backdrop.open {
+			opacity: 1;
+			pointer-events: auto;
+		}
+		#notif-overlay-panel {
+			position: fixed;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			height: 92dvh;
+			max-height: 92vh;
+			width: 100%;
+			max-width: 720px;
+			margin: 0 auto;
+			background: #f5f5f5;
+			border-radius: 20px 20px 0 0;
+			box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.2);
+			z-index: 9999;
+			transform: translateY(100%);
+			transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+			display: flex;
+			flex-direction: column;
+			overflow: hidden;
+		}
+		#notif-overlay-panel.open {
+			transform: translateY(0);
+		}
+		#notif-overlay-handle {
+			width: 38px;
+			height: 5px;
+			border-radius: 999px;
+			background: rgba(0, 0, 0, 0.2);
+			margin: 10px auto 4px;
+			flex-shrink: 0;
+		}
+		#notif-overlay-frame {
+			width: 100%;
+			flex: 1;
+			border: none;
+			background: #f5f5f5;
+		}
+	`;
+	document.head.appendChild(style);
+
+	// 2. Build backdrop + panel DOM
+	const backdrop = document.createElement("div");
+	backdrop.id = "notif-overlay-backdrop";
+
+	const panel = document.createElement("div");
+	panel.id = "notif-overlay-panel";
+	panel.setAttribute("role", "dialog");
+	panel.setAttribute("aria-label", "Notifications");
+
+	const handle = document.createElement("div");
+	handle.id = "notif-overlay-handle";
+	panel.appendChild(handle);
+
+	const iframe = document.createElement("iframe");
+	iframe.id = "notif-overlay-frame";
+	panel.appendChild(iframe);
+
+	document.body.appendChild(backdrop);
+	document.body.appendChild(panel);
+
+	// 3. Open / Close helpers (global so menu links can call them)
+	window.openNotificationsOverlay = function (key) {
+		const url = key
+			? `/notifications.html?embed=1&key=${encodeURIComponent(key)}`
+			: "/notifications.html?embed=1";
+		// Reload iframe so the list is always fresh when opened
+		iframe.src = url;
+		backdrop.classList.add("open");
+		panel.classList.add("open");
+		document.body.style.overflow = "hidden";
+	};
+
+	window.closeNotificationsOverlay = function () {
+		backdrop.classList.remove("open");
+		panel.classList.remove("open");
+		document.body.style.overflow = "";
+	};
+
+	backdrop.addEventListener("click", window.closeNotificationsOverlay);
+
+	// Listen for close button inside notifications.html iframe
+	window.addEventListener("message", (e) => {
+		if (e.data === "close-notifications") {
+			window.closeNotificationsOverlay();
+		}
+	});
+
+	// Listen for push notification clicks when the web app is already open
+	if ("serviceWorker" in navigator) {
+		navigator.serviceWorker.addEventListener("message", (event) => {
+			if (event.data && event.data.type === "OPEN_NOTIFICATIONS_OVERLAY") {
+				window.openNotificationsOverlay(event.data.key || "");
+			}
+		});
+	}
+
+	// Auto-open overlay when launched from a push notification (/index.html?notifications=1)
+	const qs = new URLSearchParams(window.location.search);
+	if (qs.get("notifications") === "1") {
+		const key = qs.get("key") || "";
+		// Remove parameters from the address bar so a page refresh does not re-open the overlay
+		qs.delete("notifications");
+		qs.delete("key");
+		const cleanQuery = qs.toString();
+		const cleanUrl = window.location.pathname + (cleanQuery ? "?" + cleanQuery : "") + window.location.hash;
+		window.history.replaceState({}, "", cleanUrl);
+
+		// Wait two frames so the CSS slide-up animation runs cleanly on load
+		requestAnimationFrame(() => {
+			requestAnimationFrame(() => {
+				window.openNotificationsOverlay(key);
+			});
+		});
+	}
+}
+
+// Initialize menu and notifications overlay
+document.addEventListener("DOMContentLoaded", () => {
+	insertMenu();
+	initNotificationsOverlay();
+});
+[$ else $]
 // User not authenticated
-[$endif$]
+[$ endif $]

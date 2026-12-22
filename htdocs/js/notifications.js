@@ -1,6 +1,17 @@
 const params = new URLSearchParams(window.location.search);
 const highlightKey = params.get('key') || '';
+const isEmbedded = params.get('embed') === '1';
 const MAX_SNOOZE_SEC = 31536000; // 1 year
+
+function closeNotifications() {
+	if (isEmbedded && window.parent !== window) {
+		window.parent.postMessage('close-notifications', '*');
+	} else if (window.history.length > 1) {
+		window.history.back();
+	} else {
+		window.location.href = '/index.html';
+	}
+}
 
 // Human-readable duration (mirrors snooze.html / Perl human_duration)
 function humanDuration(seconds) {

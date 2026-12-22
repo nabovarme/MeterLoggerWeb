@@ -73,6 +73,11 @@
 		.header-btn.delete-all:hover {
 			background: #fdf2f2;
 		}
+		.header-btn.close {
+			padding: 6px 10px;
+			font-size: 16px;
+			line-height: 1;
+		}
 		.header-btn:disabled {
 			opacity: 0.45;
 			cursor: not-allowed;
@@ -221,6 +226,7 @@
 			<div class="header-actions">
 				<button id="delete-all-btn" class="header-btn delete-all" onclick="dismissAll()" disabled>Delete all</button>
 				<button class="header-btn refresh" onclick="loadNotifications()">Refresh</button>
+				<button id="close-btn" class="header-btn close" onclick="closeNotifications()" aria-label="Close" title="Close">&times;</button>
 			</div>
 		</header>
 

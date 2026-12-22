@@ -1,3 +1,5 @@
+const APP_HOME_URL = '/index.html';
+
 // Force the new service worker to activate immediately upon downloading
 self.addEventListener('install', function(event) {
 	self.skipWaiting();
@@ -77,6 +79,43 @@ self.addEventListener('notificationclick', function(event) {
 			const targetFullUrl = targetUrlObj.href;
 			const targetPath = targetUrlObj.pathname;
 
+			// Handle /notifications.html via the in-app slide-up overlay
+			if (targetPath === '/notifications.html') {
+				const key = targetUrlObj.searchParams.get('key') || '';
+
+				// 1. If the web app is already open, focus it and open the overlay via postMessage
+				for (let i = 0; i < clientList.length; i++) {
+					const client = clientList[i];
+					try {
+						const clientUrlObj = new URL(client.url);
+						if (
+							clientUrlObj.origin === self.location.origin &&
+							clientUrlObj.pathname !== '/notifications.html' &&
+							'focus' in client
+						) {
+							return client.focus().then(function(focusedClient) {
+								(focusedClient || client).postMessage({
+									type: 'OPEN_NOTIFICATIONS_OVERLAY',
+									key: key
+								});
+							});
+						}
+					} catch (e) {
+						console.warn('Could not parse client URL:', client.url);
+					}
+				}
+
+				// 2. Otherwise, open the app home page with overlay query parameters
+				const fallbackUrl = new URL(APP_HOME_URL, self.location.origin);
+				fallbackUrl.searchParams.set('notifications', '1');
+				if (key) fallbackUrl.searchParams.set('key', key);
+
+				if (clients.openWindow) {
+					return clients.openWindow(fallbackUrl.href);
+				}
+			}
+
+			// Default behavior for action buttons (View Meter / Snooze) and other URLs
 			for (let i = 0; i < clientList.length; i++) {
 				const client = clientList[i];
 
