@@ -135,6 +135,34 @@
 			color: var(--muted);
 			white-space: nowrap;
 		}
+		.card-meta {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-shrink: 0;
+		}
+		.card-delete-btn {
+			display: none;
+			background: none;
+			border: none;
+			color: var(--muted);
+			font-size: 18px;
+			line-height: 1;
+			padding: 0 2px;
+			cursor: pointer;
+			border-radius: 4px;
+		}
+		.card-delete-btn:hover {
+			color: var(--danger);
+			background: #fdf2f2;
+		}
+		@media (hover: hover) and (pointer: fine) {
+			.card-delete-btn {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+			}
+		}
 		.body {
 			font-size: 14px;
 			color: #444444;

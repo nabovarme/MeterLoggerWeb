@@ -143,12 +143,20 @@ function createRow(item) {
 	card.innerHTML = `
 		<div class="card-top">
 			<div class="title">${escapeHtml(item.title || 'Notification')}</div>
-			<div class="time">${escapeHtml(item.time_str || '')}</div>
+			<div class="card-meta">
+				<div class="time">${escapeHtml(item.time_str || '')}</div>
+				<button type="button" class="card-delete-btn" aria-label="Delete notification" title="Delete">&times;</button>
+			</div>
 		</div>
 		<div class="body">${escapeHtml(item.message || '')}</div>
 		${snoozePanel}
 		<div class="status"></div>
 	`;
+
+	const cardDeleteBtn = card.querySelector('.card-delete-btn');
+	if (cardDeleteBtn) {
+		cardDeleteBtn.addEventListener('click', () => dismissItem(item.id, row));
+	}
 
 	if (hasSnooze) {
 		const panel = card.querySelector('.snooze-panel');
