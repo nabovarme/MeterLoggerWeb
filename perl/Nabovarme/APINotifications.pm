@@ -85,10 +85,11 @@ sub handler {
 					$item->{alarm_state}    = $a->{alarm_state};
 					$item->{repeat}         = $a->{repeat};
 				} else {
-					$item->{default_snooze} = undef;
-					$item->{snooze}         = undef;
-					$item->{alarm_state}    = undef;
-					$item->{repeat}         = undef;
+					$item->{snooze_auth_key} = undef;
+					$item->{default_snooze}  = undef;
+					$item->{snooze}          = undef;
+					$item->{alarm_state}     = undef;
+					$item->{repeat}          = undef;
 				}
 			}
 		}
