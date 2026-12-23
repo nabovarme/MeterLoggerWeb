@@ -39,6 +39,7 @@ sub handler {
 				pm.url,
 				pm.unix_time,
 				FROM_UNIXTIME(pm.unix_time, '%e.%c.%Y %H:%i') AS time_str,
+				a.id AS joined_alarm_id,
 				LOWER(a.snooze_auth_key) AS snooze_auth_key,
 				a.default_snooze,
 				a.snooze,
@@ -48,7 +49,6 @@ sub handler {
 			LEFT JOIN alarms a ON a.id = pm.alarm_id
 			WHERE pm.phone = ?
 			  AND pm.dismissed = 0
-			  AND (pm.alarm_id IS NULL OR a.alarm_state != 0)
 			ORDER BY pm.unix_time DESC, pm.id DESC
 		]);
 		$sth->execute($phone);
@@ -58,9 +58,20 @@ sub handler {
 
 		while (my $row = $sth->fetchrow_hashref) {
 			if (defined $row->{alarm_id}) {
-				# Keep only the newest notification per alarm_id
+				# Hide if alarm row was deleted or alarm has cleared (alarm_state == 0)
+				next unless defined $row->{joined_alarm_id};
+				next unless $row->{alarm_state};
 				next if $seen_alarm_ids{ $row->{alarm_id} }++;
+
+				# Only expose snooze_auth_key to the UI if the alarm repeats
+				if (!defined $row->{repeat} || $row->{repeat} <= 0) {
+					$row->{snooze_auth_key} = undef;
+				}
+			} else {
+				$row->{snooze_auth_key} = undef;
 			}
+
+			delete $row->{joined_alarm_id};
 			push @items, $row;
 		}
 

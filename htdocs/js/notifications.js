@@ -124,7 +124,8 @@ async function loadNotifications() {
 }
 
 function createRow(item) {
-	const hasSnooze = !!item.snooze_auth_key;
+	const repeatSec = Number(item.repeat) || 0;
+	const hasSnooze = !!item.snooze_auth_key && repeatSec > 0;
 
 	const row = document.createElement('div');
 	row.className = 'swipe-row';
@@ -142,7 +143,6 @@ function createRow(item) {
 	card.className = 'card' + ((matchesKey || matchesAlarmId) ? ' highlight' : '');
 
 	// Calculate per-alarm minSnoozeSec and initial snooze value (mirrors snooze.html)
-	const repeatSec = Number(item.repeat) || 0;
 	const minSnoozeSec = repeatSec > 0 ? repeatSec : 60;
 	let snoozeVal = Number(item.snooze) || 0;
 	let isDefault = false;

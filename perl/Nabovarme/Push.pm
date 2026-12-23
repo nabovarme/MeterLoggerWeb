@@ -34,6 +34,7 @@ sub send_notification_to_phone {
 	}
 
 	my %payload_data = %$payload_args;
+	my $alarm_id = delete $payload_data{alarm_id};
 
 	# Provide safe defaults for minimum required fields
 	$payload_data{title} ||= 'Notification';
@@ -145,10 +146,11 @@ sub send_notification_to_phone {
 	if ($sent_count > 0 && $phone) {
 		eval {
 			$dbh->do(qq[
-				INSERT INTO push_messages (phone, title, message, url, devices_reached, unix_time)
-				VALUES (?, ?, ?, ?, ?, ?)
+				INSERT INTO push_messages (phone, alarm_id, title, message, url, devices_reached, unix_time)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
 			], undef,
 				$phone,
+				$alarm_id,
 				$payload_data{title},
 				$payload_data{body},
 				$payload_data{url},
@@ -206,7 +208,7 @@ sub encrypt_payload {
 	# Assemble RFC 8188 Header (Salt + Record Size + Ephemeral Key Length + Ephemeral Key + Ciphertext + Tag)
 	my $rs = pack('N', 4096);
 	my $idlen = pack('C', length($ephemeral_pub));
-	
+
 	return $salt . $rs . $idlen . $ephemeral_pub . $ciphertext . $tag;
 }
 

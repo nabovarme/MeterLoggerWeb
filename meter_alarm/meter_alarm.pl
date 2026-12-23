@@ -1219,7 +1219,7 @@ sub push_send {
 	my ($alarm, $msg, $is_active, $snooze_key) = @_;
 
 	return if defined $alarm->{push_enabled} && !$alarm->{push_enabled};
-	
+
 	my $to = $alarm->{sms_notification};
 	return unless $to;
 	return unless $msg;
@@ -1227,13 +1227,9 @@ sub push_send {
 	my $serial   = $alarm->{serial};
 	my $alarm_id = $alarm->{id};
 
-	my $active_key = $snooze_key || $alarm->{snooze_auth_key};
-
 	my $url = "/notifications.html";
-	my $is_repeating = ($alarm->{repeat} && $alarm->{repeat} > 0) ? 1 : 0;
-
-	if ($is_active && $is_repeating && $active_key) {
-		$url = "/notifications.html?key=" . $active_key;
+	if ($is_active && $alarm_id) {
+		$url = "/notifications.html?alarm_id=" . $alarm_id;
 	}
 
 	my $title = $msg;
@@ -1243,6 +1239,7 @@ sub push_send {
 	}
 
 	my %push_payload = (
+		alarm_id => $alarm_id,
 		title    => $title,
 		body     => $msg,
 		url      => $url,
@@ -1255,16 +1252,8 @@ sub push_send {
 		$push_payload{vibrate} = [500, 250, 500, 250, 500];
 
 		$push_payload{actions} = [
-			{ action => "view", title => "View Meter", url => "/detail.epl?serial=$serial" }
+			{ action => "view", title => "Notifications", url => $url }
 		];
-
-		if ($active_key) {
-			push @{$push_payload{actions}}, {
-				action => "snooze",
-				title  => "Snooze",
-				url    => "/snooze.html?" . $active_key
-			};
-		}
 	} else {
 		$push_payload{vibrate} = [100, 50, 100];
 	}
