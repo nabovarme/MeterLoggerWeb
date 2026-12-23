@@ -41,8 +41,7 @@ sub handler {
 			FROM push_messages
 			WHERE phone = ?
 			  AND dismissed = 0
-			ORDER BY unix_time DESC
-			LIMIT 50
+			ORDER BY unix_time DESC, id DESC
 		]);
 		$sth->execute($phone);
 
@@ -52,8 +51,9 @@ sub handler {
 		while (my $row = $sth->fetchrow_hashref) {
 			# Extract 16-hex-char snooze_auth_key from URL (supports ?key=... and /snooze.html?...)
 			if (defined $row->{url} && $row->{url} =~ /[?&](?:key=)?([0-9a-f]{16})\b/i) {
-				$row->{snooze_auth_key} = $1;
-				$keys{$1} = 1;
+				my $k = lc($1);
+				$row->{snooze_auth_key} = $k;
+				$keys{$k} = 1;
 			} else {
 				$row->{snooze_auth_key} = undef;
 			}
@@ -61,6 +61,7 @@ sub handler {
 		}
 
 		# Batch-fetch live alarm state for any extracted snooze keys
+		my @filtered_items;
 		if (%keys) {
 			my @key_list = keys %keys;
 			my $placeholders = join(',', ('?') x @key_list);
@@ -73,32 +74,41 @@ sub handler {
 
 			my %alarm_by_key;
 			while (my $a = $sth_alarms->fetchrow_hashref) {
-				$alarm_by_key{ $a->{snooze_auth_key} } = $a;
+				$alarm_by_key{ lc($a->{snooze_auth_key}) } = $a;
 			}
 
+			my %seen_alarms;
 			for my $item (@items) {
 				my $k = $item->{snooze_auth_key};
-				if (defined $k && exists $alarm_by_key{$k}) {
-					my $a = $alarm_by_key{$k};
-					$item->{default_snooze} = $a->{default_snooze};
-					$item->{snooze}         = $a->{snooze};
-					$item->{alarm_state}    = $a->{alarm_state};
-					$item->{repeat}         = $a->{repeat};
-				} else {
-					$item->{snooze_auth_key} = undef;
-					$item->{default_snooze}  = undef;
-					$item->{snooze}          = undef;
-					$item->{alarm_state}     = undef;
-					$item->{repeat}          = undef;
+				if (defined $k) {
+					# Keep only the newest entry per alarm key
+					next if $seen_alarms{$k}++;
+
+					if (exists $alarm_by_key{$k}) {
+						my $a = $alarm_by_key{$k};
+						# Hide alarms that have cleared and are up again (alarm_state == 0)
+						next unless $a->{alarm_state};
+
+						$item->{default_snooze} = $a->{default_snooze};
+						$item->{snooze}         = $a->{snooze};
+						$item->{alarm_state}    = $a->{alarm_state};
+						$item->{repeat}         = $a->{repeat};
+					} else {
+						# Alarm row no longer exists in alarms table
+						next;
+					}
 				}
+				push @filtered_items, $item;
 			}
+		} else {
+			@filtered_items = @items;
 		}
 
-		$r->print(encode_json({ success => 1, notifications => \@items }));
+		$r->print(encode_json({ success => 1, notifications => \@filtered_items }));
 		return Apache2::Const::OK;
 	}
 
-	# POST: Soft-delete single notification ({ id }) or all ({ all: true })
+	# POST: Soft-delete single notification ({ id, snooze_auth_key? }) or all ({ all: true })
 	if ($r->method eq 'POST') {
 		my $body = '';
 		my $len = $r->headers_in->{'Content-Length'} || 0;
@@ -121,10 +131,32 @@ sub handler {
 			return Apache2::Const::OK;
 		}
 
-		$dbh->do(
-			q[UPDATE push_messages SET dismissed = 1 WHERE id = ? AND phone = ?],
-			undef, $id, $phone
-		);
+		# Resolve snooze_auth_key from request payload or from the target row's URL
+		my $key;
+		if (defined $data->{snooze_auth_key} && $data->{snooze_auth_key} =~ /^([0-9a-f]{16})$/i) {
+			$key = lc($1);
+		} else {
+			my ($url) = $dbh->selectrow_array(
+				q[SELECT url FROM push_messages WHERE id = ? AND phone = ?],
+				undef, $id, $phone
+			);
+			if (defined $url && $url =~ /[?&](?:key=)?([0-9a-f]{16})\b/i) {
+				$key = lc($1);
+			}
+		}
+
+		if (defined $key) {
+			# Dismiss the target row and all older undismissed notifications for the same alarm
+			$dbh->do(
+				q[UPDATE push_messages SET dismissed = 1 WHERE phone = ? AND dismissed = 0 AND (id = ? OR LOWER(url) LIKE ?)],
+				undef, $phone, $id, "%$key%"
+			);
+		} else {
+			$dbh->do(
+				q[UPDATE push_messages SET dismissed = 1 WHERE id = ? AND phone = ?],
+				undef, $id, $phone
+			);
+		}
 
 		$r->print(encode_json({ success => 1 }));
 		return Apache2::Const::OK;

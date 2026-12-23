@@ -91,12 +91,17 @@ async function loadNotifications() {
 		const data = await res.json();
 		const allItems = data.notifications || [];
 
-		// Keep only the latest notification per alarm (API returns unix_time DESC)
+		// Keep only the latest notification per active alarm (API returns unix_time DESC)
 		const seenAlarms = new Set();
 		const items = allItems.filter(item => {
 			if (!item.snooze_auth_key) return true;
-			if (seenAlarms.has(item.snooze_auth_key)) return false;
-			seenAlarms.add(item.snooze_auth_key);
+			const key = String(item.snooze_auth_key).toLowerCase();
+			if (seenAlarms.has(key)) return false;
+			seenAlarms.add(key);
+
+			// Hide alarms that have cleared and are up again (alarm_state == 0)
+			if (Number(item.alarm_state) === 0) return false;
+
 			return true;
 		});
 
@@ -124,10 +129,12 @@ function createRow(item) {
 	const del = document.createElement('div');
 	del.className = 'delete-action';
 	del.textContent = 'Delete';
-	del.onclick = () => dismissItem(item.id, row);
+	del.onclick = () => dismissItem(item.id, row, item.snooze_auth_key);
 
 	const card = document.createElement('div');
-	card.className = 'card' + (highlightKey && item.snooze_auth_key === highlightKey ? ' highlight' : '');
+	const isHighlighted = highlightKey && item.snooze_auth_key &&
+		String(item.snooze_auth_key).toLowerCase() === highlightKey.toLowerCase();
+	card.className = 'card' + (isHighlighted ? ' highlight' : '');
 
 	// Calculate per-alarm minSnoozeSec and initial snooze value (mirrors snooze.html)
 	const repeatSec = Number(item.repeat) || 0;
@@ -175,7 +182,7 @@ function createRow(item) {
 
 	const cardDeleteBtn = card.querySelector('.card-delete-btn');
 	if (cardDeleteBtn) {
-		cardDeleteBtn.addEventListener('click', () => dismissItem(item.id, row));
+		cardDeleteBtn.addEventListener('click', () => dismissItem(item.id, row, item.snooze_auth_key));
 	}
 
 	if (hasSnooze) {
@@ -206,7 +213,7 @@ function createRow(item) {
 		});
 	}
 
-	attachSwipe(row, card, () => dismissItem(item.id, row));
+	attachSwipe(row, card, () => dismissItem(item.id, row, item.snooze_auth_key));
 
 	row.appendChild(del);
 	row.appendChild(card);
@@ -228,7 +235,7 @@ async function snoozeAlarm(authKey, seconds, card) {
 	}
 }
 
-async function dismissItem(id, row) {
+async function dismissItem(id, row, snoozeAuthKey) {
 	row.style.opacity = '0';
 	setTimeout(() => {
 		row.remove();
@@ -238,11 +245,15 @@ async function dismissItem(id, row) {
 		}
 		updateDeleteAllState();
 	}, 200);
+	const payload = { id: Number(id) };
+	if (snoozeAuthKey) {
+		payload.snooze_auth_key = String(snoozeAuthKey);
+	}
 	await fetch('/api/notifications', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		credentials: 'include',
-		body: JSON.stringify({ id: Number(id) })
+		body: JSON.stringify(payload)
 	});
 }
 
