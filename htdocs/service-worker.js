@@ -34,6 +34,7 @@ self.addEventListener('push', function(event) {
 		vibrate: payload.vibrate || [100, 50, 100],
 		data: {
 			url: payload.url || '/',
+			alarm_id: payload.alarm_id || '',
 			actionUrls: {}
 		}
 	};
@@ -82,6 +83,9 @@ self.addEventListener('notificationclick', function(event) {
 			// Handle /notifications.html via the in-app slide-up overlay
 			if (targetPath === '/notifications.html') {
 				const key = targetUrlObj.searchParams.get('key') || '';
+				const alarmId =
+					targetUrlObj.searchParams.get('alarm_id') ||
+					(event.notification.data ? String(event.notification.data.alarm_id || '') : '');
 
 				// 1. If the web app is already open, focus it and open the overlay via postMessage
 				for (let i = 0; i < clientList.length; i++) {
@@ -96,7 +100,8 @@ self.addEventListener('notificationclick', function(event) {
 							return client.focus().then(function(focusedClient) {
 								(focusedClient || client).postMessage({
 									type: 'OPEN_NOTIFICATIONS_OVERLAY',
-									key: key
+									key: key,
+									alarm_id: alarmId
 								});
 							});
 						}
@@ -109,6 +114,7 @@ self.addEventListener('notificationclick', function(event) {
 				const fallbackUrl = new URL(APP_HOME_URL, self.location.origin);
 				fallbackUrl.searchParams.set('notifications', '1');
 				if (key) fallbackUrl.searchParams.set('key', key);
+				if (alarmId) fallbackUrl.searchParams.set('alarm_id', alarmId);
 
 				if (clients.openWindow) {
 					return clients.openWindow(fallbackUrl.href);
