@@ -1,5 +1,6 @@
 const params = new URLSearchParams(window.location.search);
 const highlightKey = params.get('key') || '';
+const highlightAlarmId = params.get('alarm_id') || '';
 const isEmbedded = params.get('embed') === '1';
 const MAX_SNOOZE_SEC = 31536000; // 1 year
 
@@ -91,13 +92,15 @@ async function loadNotifications() {
 		const data = await res.json();
 		const allItems = data.notifications || [];
 
-		// Keep only the latest notification per active alarm (API returns unix_time DESC)
-		const seenAlarms = new Set();
+		// Keep only the latest notification per active alarm_id
+		const seenAlarmIds = new Set();
 		const items = allItems.filter(item => {
-			if (!item.snooze_auth_key) return true;
-			const key = String(item.snooze_auth_key).toLowerCase();
-			if (seenAlarms.has(key)) return false;
-			seenAlarms.add(key);
+			const hasAlarmId = item.alarm_id !== undefined && item.alarm_id !== null && item.alarm_id !== '';
+			if (!hasAlarmId) return true;
+
+			const aid = String(item.alarm_id);
+			if (seenAlarmIds.has(aid)) return false;
+			seenAlarmIds.add(aid);
 
 			// Hide alarms that have cleared and are up again (alarm_state == 0)
 			if (Number(item.alarm_state) === 0) return false;
@@ -129,12 +132,14 @@ function createRow(item) {
 	const del = document.createElement('div');
 	del.className = 'delete-action';
 	del.textContent = 'Delete';
-	del.onclick = () => dismissItem(item.id, row, item.snooze_auth_key);
+	del.onclick = () => dismissItem(item.id, row, item.alarm_id);
 
 	const card = document.createElement('div');
-	const isHighlighted = highlightKey && item.snooze_auth_key &&
+	const matchesKey = highlightKey && item.snooze_auth_key &&
 		String(item.snooze_auth_key).toLowerCase() === highlightKey.toLowerCase();
-	card.className = 'card' + (isHighlighted ? ' highlight' : '');
+	const matchesAlarmId = highlightAlarmId && item.alarm_id !== undefined && item.alarm_id !== null &&
+		String(item.alarm_id) === String(highlightAlarmId);
+	card.className = 'card' + ((matchesKey || matchesAlarmId) ? ' highlight' : '');
 
 	// Calculate per-alarm minSnoozeSec and initial snooze value (mirrors snooze.html)
 	const repeatSec = Number(item.repeat) || 0;
@@ -182,7 +187,7 @@ function createRow(item) {
 
 	const cardDeleteBtn = card.querySelector('.card-delete-btn');
 	if (cardDeleteBtn) {
-		cardDeleteBtn.addEventListener('click', () => dismissItem(item.id, row, item.snooze_auth_key));
+		cardDeleteBtn.addEventListener('click', () => dismissItem(item.id, row, item.alarm_id));
 	}
 
 	if (hasSnooze) {
@@ -213,7 +218,7 @@ function createRow(item) {
 		});
 	}
 
-	attachSwipe(row, card, () => dismissItem(item.id, row, item.snooze_auth_key));
+	attachSwipe(row, card, () => dismissItem(item.id, row, item.alarm_id));
 
 	row.appendChild(del);
 	row.appendChild(card);
@@ -235,7 +240,7 @@ async function snoozeAlarm(authKey, seconds, card) {
 	}
 }
 
-async function dismissItem(id, row, snoozeAuthKey) {
+async function dismissItem(id, row, alarmId) {
 	row.style.opacity = '0';
 	setTimeout(() => {
 		row.remove();
@@ -245,10 +250,12 @@ async function dismissItem(id, row, snoozeAuthKey) {
 		}
 		updateDeleteAllState();
 	}, 200);
+
 	const payload = { id: Number(id) };
-	if (snoozeAuthKey) {
-		payload.snooze_auth_key = String(snoozeAuthKey);
+	if (alarmId !== undefined && alarmId !== null && alarmId !== '') {
+		payload.alarm_id = Number(alarmId);
 	}
+
 	await fetch('/api/notifications', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
