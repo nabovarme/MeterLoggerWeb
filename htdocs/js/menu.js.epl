@@ -347,10 +347,16 @@ function initNotificationsOverlay() {
 	document.body.appendChild(panel);
 
 	// 3. Open / Close helpers
-	window.openNotificationsOverlay = function (key) {
-		const url = key
-			? `/notifications.html?embed=1&key=${encodeURIComponent(key)}`
-			: "/notifications.html?embed=1";
+	window.openNotificationsOverlay = function (opts) {
+		const normalized = typeof opts === "string" ? { key: opts } : (opts || {});
+		const key = normalized.key || "";
+		const alarmId = normalized.alarm_id || normalized.alarmId || "";
+
+		const query = new URLSearchParams({ embed: "1" });
+		if (alarmId) query.set("alarm_id", String(alarmId));
+		if (key) query.set("key", String(key));
+
+		const url = `/notifications.html?${query.toString()}`;
 		// Reload iframe so the list is always fresh when opened
 		iframe.src = url;
 		if (typeof closeMenu === "function") closeMenu();
@@ -456,7 +462,10 @@ function initNotificationsOverlay() {
 	if ("serviceWorker" in navigator) {
 		navigator.serviceWorker.addEventListener("message", (event) => {
 			if (event.data && event.data.type === "OPEN_NOTIFICATIONS_OVERLAY") {
-				window.openNotificationsOverlay(event.data.key || "");
+				window.openNotificationsOverlay({
+					key: event.data.key || "",
+					alarm_id: event.data.alarm_id || ""
+				});
 			}
 		});
 	}
@@ -465,9 +474,11 @@ function initNotificationsOverlay() {
 	const qs = new URLSearchParams(window.location.search);
 	if (qs.get("notifications") === "1") {
 		const key = qs.get("key") || "";
+		const alarmId = qs.get("alarm_id") || "";
 		// Remove parameters from the address bar so a page refresh does not re-open the overlay
 		qs.delete("notifications");
 		qs.delete("key");
+		qs.delete("alarm_id");
 		const cleanQuery = qs.toString();
 		const cleanUrl = window.location.pathname + (cleanQuery ? "?" + cleanQuery : "") + window.location.hash;
 		window.history.replaceState({}, "", cleanUrl);
@@ -475,7 +486,7 @@ function initNotificationsOverlay() {
 		// Wait two frames so the CSS slide-down animation runs cleanly on load
 		requestAnimationFrame(() => {
 			requestAnimationFrame(() => {
-				window.openNotificationsOverlay(key);
+				window.openNotificationsOverlay({ key, alarm_id: alarmId });
 			});
 		});
 	}
