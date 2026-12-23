@@ -92,18 +92,18 @@ async function loadNotifications() {
 		const data = await res.json();
 		const allItems = data.notifications || [];
 
-		// Keep only the latest notification per active alarm_id
-		const seenAlarmIds = new Set();
+		// Keep only the latest 'down' and latest 'up' notification per meter (serial)
+		const seenMeterBuckets = new Set();
 		const items = allItems.filter(item => {
 			const hasAlarmId = item.alarm_id !== undefined && item.alarm_id !== null && item.alarm_id !== '';
 			if (!hasAlarmId) return true;
 
-			const aid = String(item.alarm_id);
-			if (seenAlarmIds.has(aid)) return false;
-			seenAlarmIds.add(aid);
+			const meterKey = item.serial ? String(item.serial) : `alarm:${item.alarm_id}`;
+			const bucket = item.event_type || (Number(item.alarm_state) === 0 ? 'up' : 'down');
+			const key = `${meterKey}:${bucket}`;
 
-			// Hide alarms that have cleared and are up again (alarm_state == 0)
-			if (Number(item.alarm_state) === 0) return false;
+			if (seenMeterBuckets.has(key)) return false;
+			seenMeterBuckets.add(key);
 
 			return true;
 		});
@@ -125,7 +125,8 @@ async function loadNotifications() {
 
 function createRow(item) {
 	const repeatSec = Number(item.repeat) || 0;
-	const hasSnooze = !!item.snooze_auth_key && repeatSec > 0;
+	const isUp = item.event_type === 'up' || Number(item.alarm_state) === 0;
+	const hasSnooze = !isUp && !!item.snooze_auth_key && repeatSec > 0;
 
 	const row = document.createElement('div');
 	row.className = 'swipe-row';

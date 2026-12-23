@@ -28,7 +28,7 @@ sub handler {
 	my $dbh = Nabovarme::Db->my_connect
 		or return Apache2::Const::HTTP_SERVICE_UNAVAILABLE;
 
-	# GET: Fetch non-dismissed notifications for active alarms (or non-alarm messages)
+	# GET: Fetch latest non-dismissed 'down' and latest 'up' notification per meter (serial)
 	if ($r->method eq 'GET') {
 		my $sth = $dbh->prepare(q[
 			SELECT
@@ -40,6 +40,7 @@ sub handler {
 				pm.unix_time,
 				FROM_UNIXTIME(pm.unix_time, '%e.%c.%Y %H:%i') AS time_str,
 				a.id AS joined_alarm_id,
+				a.serial,
 				LOWER(a.snooze_auth_key) AS snooze_auth_key,
 				a.default_snooze,
 				a.snooze,
@@ -54,20 +55,30 @@ sub handler {
 		$sth->execute($phone);
 
 		my @items;
-		my %seen_alarm_ids;
+		my %seen_meter_buckets;
 
 		while (my $row = $sth->fetchrow_hashref) {
 			if (defined $row->{alarm_id}) {
-				# Hide if alarm row was deleted or alarm has cleared (alarm_state == 0)
+				# Hide if alarm row was deleted
 				next unless defined $row->{joined_alarm_id};
-				next unless $row->{alarm_state};
-				next if $seen_alarm_ids{ $row->{alarm_id} }++;
 
-				# Only expose snooze_auth_key to the UI if the alarm repeats
-				if (!defined $row->{repeat} || $row->{repeat} <= 0) {
+				my $meter_key = defined $row->{serial} && length $row->{serial}
+					? $row->{serial}
+					: "alarm:" . $row->{alarm_id};
+
+				my $is_up = (defined $row->{alarm_state} && $row->{alarm_state} == 0) ? 1 : 0;
+				my $bucket = $is_up ? 'up' : 'down';
+
+				next if $seen_meter_buckets{"$meter_key:$bucket"}++;
+
+				$row->{event_type} = $bucket;
+
+				# Only expose snooze_auth_key for active, repeating alarms
+				if ($is_up || !defined $row->{repeat} || $row->{repeat} <= 0) {
 					$row->{snooze_auth_key} = undef;
 				}
 			} else {
+				$row->{event_type}      = 'other';
 				$row->{snooze_auth_key} = undef;
 			}
 
@@ -114,7 +125,7 @@ sub handler {
 		}
 
 		if (defined $alarm_id) {
-			# Dismiss target row and all older undismissed notifications for this alarm_id
+			# Dismiss target row and all other undismissed notifications for this alarm_id
 			$dbh->do(
 				q[UPDATE push_messages SET dismissed = 1 WHERE phone = ? AND dismissed = 0 AND (id = ? OR alarm_id = ?)],
 				undef, $phone, $id, $alarm_id
