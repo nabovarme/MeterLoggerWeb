@@ -470,6 +470,9 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	let startX = 0;
 	let currentX = 0;
 	let dragging = false;
+	let dragMode = null; // 'touch' | 'mouse' | null
+	let activePointerId = null;
+	let suppressClick = false;
 	let snapBackTimer = null;
 	let commitPending = false;
 	let sliderDragging = false;
@@ -497,6 +500,8 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	const markSliderStart = () => {
 		sliderDragging = true;
 		dragging = false;
+		dragMode = null;
+		activePointerId = null;
 		currentX = 0;
 		resetDrawer();
 	};
@@ -516,6 +521,49 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		slider.addEventListener('touchcancel', markSliderRelease, { passive: true });
 		slider.addEventListener('change', markSliderRelease, { passive: true });
 	}
+
+	const applyDragOffset = (dx) => {
+		if (dx < 0) {
+			currentX = Math.max(dx, -160);
+			setDrawerState('left');
+			card.style.transform = `translateX(${currentX}px)`;
+		} else if (dx > 0 && canEdit) {
+			currentX = Math.min(dx, 140);
+			setDrawerState('right');
+			card.style.transform = `translateX(${currentX}px)`;
+		} else {
+			currentX = 0;
+			card.style.transform = 'translateX(0)';
+			setDrawerState('none');
+		}
+	};
+
+	const finishDrag = (allowFullSwipeDelete) => {
+		if (commitPending || sliderDragging) {
+			currentX = 0;
+			return;
+		}
+
+		if (allowFullSwipeDelete && currentX < -130) {
+			commitDelete();
+		} else if (currentX < -45) {
+			card.style.transition = 'transform 0.2s ease';
+			card.style.transform = `translateX(-${drawerWidth}px)`;
+			setDrawerState('left');
+		} else if (canEdit && currentX > 45) {
+			card.style.transition = 'transform 0.2s ease';
+			card.style.transform = `translateX(${drawerWidth}px)`;
+			setDrawerState('right');
+		} else {
+			card.style.transition = 'transform 0.2s ease';
+			card.style.transform = 'translateX(0)';
+			snapBackTimer = setTimeout(() => {
+				setDrawerState('none');
+				snapBackTimer = null;
+			}, 200);
+		}
+		currentX = 0;
+	};
 
 	const commitDelete = () => {
 		if (commitPending) return;
@@ -537,6 +585,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		card.addEventListener('transitionend', done, { once: true });
 	};
 
+	// Touch swipe (mobile/tablet)
 	card.addEventListener('touchstart', e => {
 		if (commitPending || sliderDragging || Date.now() < sliderCooldownUntil) return;
 		if (isInteractiveTarget(e.target)) return;
@@ -547,52 +596,81 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		startX = e.touches[0].clientX;
 		currentX = 0;
 		dragging = true;
+		dragMode = 'touch';
 		card.style.transition = 'none';
 	}, { passive: true });
 
 	card.addEventListener('touchmove', e => {
-		if (!dragging || commitPending || sliderDragging) return;
-		const dx = e.touches[0].clientX - startX;
-		if (dx < 0) {
-			currentX = Math.max(dx, -160);
-			setDrawerState('left');
-			card.style.transform = `translateX(${currentX}px)`;
-		} else if (dx > 0 && canEdit) {
-			currentX = Math.min(dx, 140);
-			setDrawerState('right');
-			card.style.transform = `translateX(${currentX}px)`;
-		} else {
-			currentX = 0;
-			card.style.transform = 'translateX(0)';
-			setDrawerState('none');
-		}
+		if (!dragging || dragMode !== 'touch' || commitPending || sliderDragging) return;
+		applyDragOffset(e.touches[0].clientX - startX);
 	}, { passive: true });
 
 	card.addEventListener('touchend', () => {
-		if (!dragging) return;
+		if (!dragging || dragMode !== 'touch') return;
 		dragging = false;
-		if (commitPending || sliderDragging) return;
-
-		if (currentX < -130) {
-			commitDelete();
-		} else if (currentX < -45) {
-			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = `translateX(-${drawerWidth}px)`;
-			setDrawerState('left');
-		} else if (canEdit && currentX > 45) {
-			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = `translateX(${drawerWidth}px)`;
-			setDrawerState('right');
-		} else {
-			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = 'translateX(0)';
-			snapBackTimer = setTimeout(() => {
-				setDrawerState('none');
-				snapBackTimer = null;
-			}, 200);
-		}
-		currentX = 0;
+		dragMode = null;
+		finishDrag(true);
 	});
+
+	// Mouse drag swipe (non-touch desktop)
+	card.addEventListener('pointerdown', e => {
+		if (e.pointerType !== 'mouse' || e.button !== 0) return;
+		if (commitPending || sliderDragging || Date.now() < sliderCooldownUntil) return;
+		if (isInteractiveTarget(e.target)) return;
+		if (snapBackTimer) {
+			clearTimeout(snapBackTimer);
+			snapBackTimer = null;
+		}
+		startX = e.clientX;
+		currentX = 0;
+		dragging = true;
+		dragMode = 'mouse';
+		activePointerId = e.pointerId;
+		suppressClick = false;
+		card.style.transition = 'none';
+		try {
+			card.setPointerCapture(e.pointerId);
+		} catch (err) {
+			// Ignore if capture is unsupported
+		}
+	});
+
+	card.addEventListener('pointermove', e => {
+		if (!dragging || dragMode !== 'mouse' || e.pointerId !== activePointerId) return;
+		if (commitPending || sliderDragging) return;
+		const dx = e.clientX - startX;
+		if (Math.abs(dx) > 6) suppressClick = true;
+		applyDragOffset(dx);
+	});
+
+	const endMouseDrag = (e) => {
+		if (!dragging || dragMode !== 'mouse') return;
+		if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+		dragging = false;
+		dragMode = null;
+		if (activePointerId !== null) {
+			try {
+				card.releasePointerCapture(activePointerId);
+			} catch (err) {
+				// Ignore
+			}
+			activePointerId = null;
+		}
+		finishDrag(false);
+		if (suppressClick) {
+			setTimeout(() => { suppressClick = false; }, 0);
+		}
+	};
+
+	card.addEventListener('pointerup', endMouseDrag);
+	card.addEventListener('pointercancel', endMouseDrag);
+
+	card.addEventListener('click', e => {
+		if (!suppressClick) return;
+		e.preventDefault();
+		e.stopPropagation();
+		suppressClick = false;
+	}, true);
 
 	// Trackpad / horizontal-wheel swipe (macOS Safari & precision touchpads)
 	let wheelOffset = 0;
