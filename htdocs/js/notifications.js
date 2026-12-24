@@ -233,11 +233,18 @@ function createRow(item) {
 	const formattedTitle = formatMessageWithLinks(item.title || 'Notification', { hideSnoozeUrl: hasSnooze });
 	const formattedBody = formatMessageWithLinks(item.message || '', { hideSnoozeUrl: hasSnooze });
 
-	const isSnoozeUrl = item.url && item.url.includes('snooze.html');
+	let detailPill = '';
 	const hasInlinePill = formattedTitle.includes('notif-link-pill') || formattedBody.includes('notif-link-pill');
-	const actionPill = (!hasInlinePill && item.url && !(hasSnooze && isSnoozeUrl))
-		? `<div class="card-actions">${renderLinkPill(item.url)}</div>`
-		: '';
+	if (!hasInlinePill && item.url && isSafeNotificationUrl(item.url)) {
+		try {
+			const parsedUrl = new URL(item.url, window.location.origin);
+			if (parsedUrl.pathname.includes('detail.epl') || parsedUrl.pathname.includes('alarms_detail.epl')) {
+				detailPill = `<div class="card-actions">${renderLinkPill(item.url)}</div>`;
+			}
+		} catch (e) {
+			// Ignore malformed URL
+		}
+	}
 
 	const snoozePanel = hasSnooze ? `
 		<div class="snooze-panel${isDefault ? ' default-state' : ''}">
@@ -260,7 +267,7 @@ function createRow(item) {
 			</div>
 		</div>
 		<div class="body">${formattedBody}</div>
-		${actionPill}
+		${detailPill}
 		${snoozePanel}
 		<div class="status"></div>
 	`;
