@@ -1,6 +1,7 @@
 const params = new URLSearchParams(window.location.search);
 const highlightKey = params.get('key') || '';
 const highlightAlarmId = params.get('alarm_id') || '';
+const highlightNotifId = params.get('id') || '';
 const isEmbedded = params.get('embed') === '1';
 const MAX_SNOOZE_SEC = 31536000; // 1 year
 const NOTICE_MS = 3800;
@@ -17,9 +18,10 @@ function closeNotifications() {
 
 function clearDeepLinkParams() {
 	const url = new URL(window.location.href);
-	if (url.searchParams.has('alarm_id') || url.searchParams.has('key')) {
+	if (url.searchParams.has('alarm_id') || url.searchParams.has('key') || url.searchParams.has('id')) {
 		url.searchParams.delete('alarm_id');
 		url.searchParams.delete('key');
+		url.searchParams.delete('id');
 		window.history.replaceState({}, '', url.pathname + (url.search || '') + url.hash);
 	}
 }
@@ -169,15 +171,18 @@ function normalizeDisplayText(text) {
 	return String(text || '').replace(/↵+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
-// UI-level fallback: strip <snooze.html> links when slider is active and turn <...> URLs into pills
+// UI-level fallback: strip snooze/detail URLs with matching brackets/parens and turn <...> URLs into pills
 function formatMessageWithLinks(text, options = {}) {
 	const hideSnoozeUrl = options.hideSnoozeUrl !== false;
 	let str = normalizeDisplayText(text);
 
 	if (hideSnoozeUrl) {
-		str = str.replace(/\s*\bSnooze\s+<https?:\/\/[^>]*snooze\.html[^>]*>/gi, '');
-		str = str.replace(/\s*<https?:\/\/[^>]*snooze\.html[^>]*>/gi, '');
+		str = str.replace(/\s*\bSnooze\s*(?:<https?:\/\/\S*snooze\.html\S*?>|https?:\/\/\S*snooze\.html\S*?(?=\s|[.,;:!?)\]]|$))/gi, '');
+		str = str.replace(/\s*(?:<https?:\/\/\S*snooze\.html\S*?>|https?:\/\/\S*snooze\.html\S*?(?=\s|[.,;:!?)\]]|$))/gi, '');
 	}
+
+	str = str.replace(/\s*\(\s*(?:<https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?>|https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?)\s*\)/gi, '');
+	str = str.replace(/\s*(?:<https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?>|https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?(?=\s|[.,;:!?)\]]|$))/gi, '');
 
 	const urlRegex = /<(https?:\/\/[^>]+|\/[A-Za-z0-9_./?=&%-]+)>/g;
 	let result = '';
@@ -199,9 +204,11 @@ function formatMessageWithLinks(text, options = {}) {
 async function loadNotifications() {
 	const list = document.getElementById('list');
 	try {
-		const apiUrl = highlightAlarmId
-			? `/api/notifications?alarm_id=${encodeURIComponent(highlightAlarmId)}`
-			: '/api/notifications';
+		const query = new URLSearchParams();
+		if (highlightAlarmId) query.set('alarm_id', highlightAlarmId);
+		if (highlightNotifId) query.set('id', highlightNotifId);
+		const apiUrl = query.toString() ? `/api/notifications?${query.toString()}` : '/api/notifications';
+
 		const res = await fetch(apiUrl, { credentials: 'include', cache: 'no-store' });
 		if (res.status === 403) {
 			list.innerHTML = '<div class="empty">You are not logged in.</div>';
@@ -240,8 +247,12 @@ async function loadNotifications() {
 			updateDeleteAllState();
 		}
 
-		if (highlightAlarmId && data.alarm_not_found) {
-			showDeletedAlarmNotice('That alarm was already deleted');
+		const hasDeepLinkTarget = Boolean(highlightAlarmId || highlightNotifId);
+		if (hasDeepLinkTarget && (data.alarm_not_found || data.notification_not_found)) {
+			const message = data.alarm_not_found
+				? 'That alarm was already deleted'
+				: 'That notification was already deleted';
+			showDeletedAlarmNotice(message);
 			clearDeepLinkParams();
 		}
 	} catch (err) {
@@ -271,7 +282,9 @@ function createRow(item) {
 		String(item.snooze_auth_key).toLowerCase() === highlightKey.toLowerCase();
 	const matchesAlarmId = highlightAlarmId && item.alarm_id !== undefined && item.alarm_id !== null &&
 		String(item.alarm_id) === String(highlightAlarmId);
-	const isHighlighted = !!(matchesKey || matchesAlarmId);
+	const matchesNotifId = highlightNotifId && item.id !== undefined && item.id !== null &&
+		String(item.id) === String(highlightNotifId);
+	const isHighlighted = !!(matchesKey || matchesAlarmId || matchesNotifId);
 	card.className = 'card' + (isHighlighted ? ' highlight' : '');
 	if (isHighlighted) card.dataset.highlighted = '1';
 

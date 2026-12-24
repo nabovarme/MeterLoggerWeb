@@ -36,14 +36,15 @@ sub format_push_message {
 	$text =~ s/↵+/ /g;
 	$text =~ s/[\r\n]+/ /g;
 
-	# Extract snooze URL enclosed in <...> (handled via UI slider / action instead of raw text)
-	my ($snooze_url) = $text =~ m{<(https?://[^>]*snooze\.html[^>]*)>}i;
-	$text =~ s/\s*\bSnooze\s+<https?:\/\/[^>]*snooze\.html[^>]*>//gi;
-	$text =~ s/\s*<https?:\/\/[^>]*snooze\.html[^>]*>//gi;
+	# Extract snooze URL (matched <...> or bare URL)
+	my ($snooze_url) = $text =~ m{(?:<(https?://\S*snooze\.html\S*?)>|(https?://\S*snooze\.html\S*?)(?=\s|[.,;:!?\]\)]|$))}i;
+	$text =~ s/\s*\bSnooze\s*(?:<https?:\/\/\S*snooze\.html\S*?>|https?:\/\/\S*snooze\.html\S*?(?=\s|[.,;:!?\]\)]|$))//gi;
+	$text =~ s/\s*(?:<https?:\/\/\S*snooze\.html\S*?>|https?:\/\/\S*snooze\.html\S*?(?=\s|[.,;:!?\]\)]|$))//gi;
 
-	# Extract primary detail/settings URL enclosed in <...>
-	my ($detail_url) = $text =~ m{<(https?://[^>]*(?:alarms_detail\.epl|detail\.epl)[^>]*)>}i;
-	$text =~ s/\s*<https?:\/\/[^>]*(?:alarms_detail\.epl|detail\.epl)[^>]*>//gi;
+	# Extract primary detail/settings URL (matched <...>, (...), or bare URL)
+	my ($detail_url) = $text =~ m{(?:<(https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*?)>|\((https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*?)\)|(https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*?)(?=\s|[.,;:!?\]\)]|$))}i;
+	$text =~ s/\s*\(\s*(?:<https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?>|https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?)\s*\)//gi;
+	$text =~ s/\s*(?:<https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?>|https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?(?=\s|[.,;:!?\]\)]|$))//gi;
 
 	# Remove empty parentheses/brackets and stray whitespace/punctuation artifacts
 	$text =~ s/\(\s*\)//g;
@@ -103,6 +104,13 @@ sub build_alarm_push_payload {
 	$payload{actions}  = \@actions  if @actions;
 
 	return \%payload;
+}
+
+sub _append_query_param {
+	my ($url, $key, $val) = @_;
+	return $url unless defined $url && $url ne '' && defined $key && defined $val;
+	my $sep = ($url =~ /\?/) ? '&' : '?';
+	return $url . $sep . uri_escape($key) . '=' . uri_escape($val);
 }
 
 # send_notification_to_phone
@@ -187,12 +195,72 @@ sub send_notification_to_phone {
 	# Query by compacted phone instead of serial
 	my $sth = $dbh->prepare("SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE phone = ?");
 	$sth->execute($phone);
+	my @subs;
+	while (my $row = $sth->fetchrow_hashref) {
+		push @subs, $row;
+	}
+	return 0 unless @subs;
+
+	# 1. Pre-insert push_messages row so pm.id can be embedded in the first push payload URL
+	my $msg_id;
+	my $now = time();
+	if ($phone) {
+		eval {
+			$dbh->do(qq[
+				INSERT INTO push_messages (phone, alarm_id, title, message, url, devices_reached, unix_time)
+				VALUES (?, ?, ?, ?, ?, 0, ?)
+			], undef,
+				$phone,
+				$alarm_id,
+				$payload_data{title},
+				$payload_data{body},
+				$payload_data{url},
+				$now
+			);
+
+			$msg_id = $dbh->last_insert_id(undef, undef, 'push_messages', 'id');
+			if (!defined $msg_id || $msg_id eq '') {
+				($msg_id) = $dbh->selectrow_array('SELECT LAST_INSERT_ID()');
+			}
+		};
+		if ($@) {
+			warn "[Nabovarme::Push Error] Could not pre-insert push message into push_messages: $@\n";
+		}
+	}
+
+	if (defined $msg_id && $msg_id ne '') {
+		$payload_data{notification_id} = "$msg_id";
+
+		if ($payload_data{url} && $payload_data{url} =~ m{^/?notifications\.html(?:\?|$)}) {
+			my $normalized_url = $payload_data{url} =~ m{^/} ? $payload_data{url} : '/' . $payload_data{url};
+			$payload_data{url} = _append_query_param($normalized_url, 'id', $msg_id);
+		}
+
+		if ($payload_data{actions} && ref($payload_data{actions}) eq 'ARRAY') {
+			for my $act (@{$payload_data{actions}}) {
+				next unless ref($act) eq 'HASH' && defined $act->{url};
+				if ($act->{url} =~ m{^/?notifications\.html(?:\?|$)}) {
+					my $normalized_act_url = $act->{url} =~ m{^/} ? $act->{url} : '/' . $act->{url};
+					$act->{url} = _append_query_param($normalized_act_url, 'id', $msg_id);
+				}
+			}
+		}
+
+		if ($phone) {
+			eval {
+				$dbh->do(
+					q[UPDATE push_messages SET url = ? WHERE id = ?],
+					undef, $payload_data{url}, $msg_id
+				);
+			};
+		}
+	}
 
 	my $ua = LWP::UserAgent->new(timeout => 10);
 	my $payload_json = encode_json(\%payload_data);
 	my $sent_count = 0;
 
-	while (my $row = $sth->fetchrow_hashref) {
+	for my $row (@subs) {
 		my $endpoint = $row->{endpoint} || '';
 		my $uri = URI->new($endpoint);
 		my $scheme = $uri->scheme;
@@ -205,7 +273,7 @@ sub send_notification_to_phone {
 
 		my $origin = $scheme . '://' . $host;
 
-		# 1. Generate RFC 8292 compliant VAPID JWT signature
+		# 2. Generate RFC 8292 compliant VAPID JWT signature
 		my $claims = {
 			aud => $origin,
 			sub => $vapid_subject,
@@ -225,7 +293,7 @@ sub send_notification_to_phone {
 			next;
 		}
 
-		# 2. Encrypt Payload via ECE (RFC 8188 / RFC 8291)
+		# 3. Encrypt Payload via ECE (RFC 8188 / RFC 8291)
 		my $encrypted_body = eval {
 			encrypt_payload($payload_json, $row->{p256dh}, $row->{auth});
 		};
@@ -235,7 +303,7 @@ sub send_notification_to_phone {
 			next;
 		}
 
-		# 3. Build HTTP POST Request
+		# 4. Build HTTP POST Request
 		my $req = HTTP::Request->new('POST', $endpoint);
 		$req->header('Authorization'    => 'vapid t=' . $jwt . ', k=' . $vapid_public);
 		$req->header('TTL'              => '86400');
@@ -244,7 +312,7 @@ sub send_notification_to_phone {
 		$req->header('Content-Type'     => 'application/octet-stream');
 		$req->content($encrypted_body);
 
-		# 4. Dispatch Request
+		# 5. Dispatch Request
 		my $res = $ua->request($req);
 
 		if ($res->is_success || $res->code == 201 || $res->code == 202) {
@@ -262,24 +330,20 @@ sub send_notification_to_phone {
 		}
 	}
 
-	# 5. Log dispatched notification to push_messages table if delivered to at least 1 device
-	if ($sent_count > 0 && $phone) {
+	# 6. Finalize push_messages row (update devices_reached or remove if undelivered)
+	if (defined $msg_id && $msg_id ne '') {
 		eval {
-			$dbh->do(qq[
-				INSERT INTO push_messages (phone, alarm_id, title, message, url, devices_reached, unix_time)
-				VALUES (?, ?, ?, ?, ?, ?, ?)
-			], undef,
-				$phone,
-				$alarm_id,
-				$payload_data{title},
-				$payload_data{body},
-				$payload_data{url},
-				$sent_count,
-				time()
-			);
+			if ($sent_count > 0) {
+				$dbh->do(
+					q[UPDATE push_messages SET devices_reached = ? WHERE id = ?],
+					undef, $sent_count, $msg_id
+				);
+			} else {
+				$dbh->do(q[DELETE FROM push_messages WHERE id = ?], undef, $msg_id);
+			}
 		};
 		if ($@) {
-			warn "[Nabovarme::Push Error] Could not save push message to push_messages: $@\n";
+			warn "[Nabovarme::Push Error] Could not finalize push_messages row $msg_id: $@\n";
 		}
 	}
 

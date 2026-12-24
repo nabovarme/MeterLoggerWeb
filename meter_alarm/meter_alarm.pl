@@ -1227,9 +1227,9 @@ sub push_send {
 	}
 
 	my $url = "/notifications.html";
-	if ($is_active && $alarm_id) {
+	if ($alarm_id) {
 		$url = "/notifications.html?alarm_id=" . $alarm_id;
-		if (defined $snooze_key && $snooze_key ne '') {
+		if ($is_active && defined $snooze_key && $snooze_key ne '') {
 			$url .= "&key=" . URI::Escape::uri_escape($snooze_key);
 		}
 	}

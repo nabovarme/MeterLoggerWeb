@@ -36,6 +36,9 @@ sub handler {
 		my $requested_alarm_id = (defined $query_args{alarm_id} && $query_args{alarm_id} =~ /^\d+$/)
 			? int($query_args{alarm_id})
 			: undef;
+		my $requested_notif_id = (defined $query_args{id} && $query_args{id} =~ /^\d+$/)
+			? int($query_args{id})
+			: undef;
 
 		my $sth = $dbh->prepare(q[
 			SELECT
@@ -68,9 +71,16 @@ sub handler {
 		my %detail_url_cache;
 		my %orphan_alarm_ids;
 		my $requested_alarm_found = 0;
+		my $requested_notif_found = 0;
 
 		while (my $row = $sth->fetchrow_hashref) {
 			my $is_up = 0;
+
+			if (defined $requested_notif_id && defined $row->{id} && int($row->{id}) == $requested_notif_id) {
+				if (!defined $row->{alarm_id} || defined $row->{joined_alarm_id}) {
+					$requested_notif_found = 1;
+				}
+			}
 
 			if (defined $row->{alarm_id}) {
 				# Hide if alarm row was deleted and track orphan alarm IDs
@@ -141,23 +151,21 @@ sub handler {
 			push @items, $row;
 		}
 
-		my $alarm_not_found = 0;
-		if (defined $requested_alarm_id && !$requested_alarm_found) {
-			$alarm_not_found = 1;
+		my $alarm_not_found = (defined $requested_alarm_id && !$requested_alarm_found) ? 1 : 0;
+		my $notif_not_found = (defined $requested_notif_id && !$requested_notif_found) ? 1 : 0;
 
-			# Scoped cleanup: only auto-dismiss orphan rows for the requested alarm_id
-			if (exists $orphan_alarm_ids{$requested_alarm_id}) {
-				$dbh->do(
-					q[UPDATE push_messages SET dismissed = 1 WHERE phone = ? AND dismissed = 0 AND alarm_id = ?],
-					undef, $phone, $requested_alarm_id
-				);
-			}
+		if ($alarm_not_found && defined $requested_alarm_id && exists $orphan_alarm_ids{$requested_alarm_id}) {
+			$dbh->do(
+				q[UPDATE push_messages SET dismissed = 1 WHERE phone = ? AND dismissed = 0 AND alarm_id = ?],
+				undef, $phone, $requested_alarm_id
+			);
 		}
 
 		$r->print(encode_json({
-			success         => 1,
-			notifications   => \@items,
-			alarm_not_found => $alarm_not_found ? JSON::true : JSON::false,
+			success                => 1,
+			notifications          => \@items,
+			alarm_not_found        => $alarm_not_found ? JSON::true : JSON::false,
+			notification_not_found => $notif_not_found ? JSON::true : JSON::false,
 		}));
 		return Apache2::Const::OK;
 	}
