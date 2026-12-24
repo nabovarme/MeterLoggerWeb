@@ -96,11 +96,18 @@ function getLinkPillLabel(urlStr) {
 	}
 }
 
+function renderLinkPill(url) {
+	if (!url || !isSafeNotificationUrl(url)) return '';
+	const href = escapeHtml(url);
+	const label = escapeHtml(getLinkPillLabel(url));
+	return `<a class="notif-link-pill" href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+}
+
 function normalizeDisplayText(text) {
 	return String(text || '').replace(/↵+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
-// Backward-compatible fallback for legacy messages that still contain raw URLs
+// UI-level fallback: strip snooze links when slider is active and turn remaining URLs into pills
 function formatMessageWithLinks(text, options = {}) {
 	const hideSnoozeUrl = options.hideSnoozeUrl !== false;
 	let str = normalizeDisplayText(text);
@@ -127,15 +134,7 @@ function formatMessageWithLinks(text, options = {}) {
 		}
 
 		result += escapeHtml(str.slice(lastIndex, match.index)) + escapeHtml(prefix);
-
-		if (isSafeNotificationUrl(candidate)) {
-			const href = escapeHtml(candidate);
-			const label = escapeHtml(getLinkPillLabel(candidate));
-			result += `<a class="notif-link-pill" href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-		} else {
-			result += escapeHtml(candidate);
-		}
-
+		result += renderLinkPill(candidate) || escapeHtml(candidate);
 		result += escapeHtml(trailing);
 		lastIndex = match.index + match[0].length;
 	}
@@ -231,6 +230,15 @@ function createRow(item) {
 		? `${humanDuration(initialSnooze)} (slide to set)`
 		: humanDuration(initialSnooze);
 
+	const formattedTitle = formatMessageWithLinks(item.title || 'Notification', { hideSnoozeUrl: hasSnooze });
+	const formattedBody = formatMessageWithLinks(item.message || '', { hideSnoozeUrl: hasSnooze });
+
+	const isSnoozeUrl = item.url && item.url.includes('snooze.html');
+	const hasInlinePill = formattedTitle.includes('notif-link-pill') || formattedBody.includes('notif-link-pill');
+	const actionPill = (!hasInlinePill && item.url && !(hasSnooze && isSnoozeUrl))
+		? `<div class="card-actions">${renderLinkPill(item.url)}</div>`
+		: '';
+
 	const snoozePanel = hasSnooze ? `
 		<div class="snooze-panel${isDefault ? ' default-state' : ''}">
 			<div class="snooze-header">
@@ -245,13 +253,14 @@ function createRow(item) {
 
 	card.innerHTML = `
 		<div class="card-top">
-			<div class="title">${escapeHtml(normalizeDisplayText(item.title || 'Notification'))}</div>
+			<div class="title">${formattedTitle}</div>
 			<div class="card-meta">
 				<div class="time">${escapeHtml(item.time_str || '')}</div>
 				<button type="button" class="card-delete-btn" aria-label="Delete notification" title="Delete">&times;</button>
 			</div>
 		</div>
-		<div class="body">${formatMessageWithLinks(item.message || '', { hideSnoozeUrl: hasSnooze })}</div>
+		<div class="body">${formattedBody}</div>
+		${actionPill}
 		${snoozePanel}
 		<div class="status"></div>
 	`;

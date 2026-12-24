@@ -18,6 +18,7 @@ use File::Basename;
 use File::Path qw(make_path);
 use DateTime;
 use JSON;
+use URI::Escape ();
 
 use Nabovarme::Db;
 use Nabovarme::Utils;
@@ -1227,24 +1228,31 @@ sub push_send {
 	my $serial   = $alarm->{serial};
 	my $alarm_id = $alarm->{id};
 
+	my %parsed = Nabovarme::Push::format_push_message($msg);
+	my $clean_body = defined $parsed{body} && $parsed{body} ne '' ? $parsed{body} : $msg;
+
+	my $title = $clean_body;
+	if ($clean_body =~ /^([^,(\n\r]+)/) {
+		$title = $1;
+		$title =~ s/\s+$//;
+	}
+
 	my $url = "/notifications.html";
 	if ($is_active && $alarm_id) {
 		$url = "/notifications.html?alarm_id=" . $alarm_id;
-	}
-
-	my $title = $msg;
-	if ($msg =~ /^([^,(\n\r]+)/) {
-		$title = $1;
-		$title =~ s/\s+$//;
+		if (defined $snooze_key && $snooze_key ne '') {
+			$url .= "&key=" . URI::Escape::uri_escape($snooze_key);
+		}
 	}
 
 	my %push_payload = (
 		alarm_id => $alarm_id,
 		title    => $title,
-		body     => $msg,
+		body     => $clean_body,
 		url      => $url,
 		tag      => "alarm-$serial-$alarm_id",
 		renotify => JSON::true,
+		urgency  => $is_active ? 'high' : 'normal',
 	);
 
 	if ($is_active) {
