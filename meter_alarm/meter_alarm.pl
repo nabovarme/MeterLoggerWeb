@@ -22,7 +22,7 @@ use URI::Escape ();
 
 use Nabovarme::Db;
 use Nabovarme::Utils;
-use Nabovarme::ConditionEvaluator qw(evaluate);
+use Nabovarme::AlarmEvaluator;
 use Nabovarme::Number::Phone;
 use Nabovarme::Push;
 
@@ -143,7 +143,6 @@ while (1) {
 	# Core system function:
 	#   loads alarms → resolves state → evaluates → triggers actions
 	process_alarms($run_id);
-	
 
 	# --------------------------------------------------
 	# GRACEFUL SHUTDOWN CHECK
@@ -251,7 +250,7 @@ sub process_alarms {
 					? $alarm->{leakage_delay}
 					: LEAKAGE_DELAY,
 		};
-		
+
 		# --------------------------------------------------
 		# CORE EVALUATION STEP
 		# --------------------------------------------------
@@ -288,7 +287,7 @@ sub evaluate_alarm {
 	#   - acting on outdated sensor values
 	#
 	# MAX_DATA_AGE acts as a hard cutoff (e.g. 24h)
-	my $uses_offline = ($condition =~ /\$offline\b/);
+	my $uses_offline = (defined $condition && $condition =~ /\$offline\b/);
 
 	if (defined $last_updated
 		&& ($now - $last_updated) > MAX_DATA_AGE
@@ -318,7 +317,7 @@ sub evaluate_alarm {
 	my $down_message = fill_template($alarm->{down_message} || 'alarm', $alarm, $snooze_auth_key);
 	my $up_message   = fill_template($alarm->{up_message}   || 'normal', $alarm, $snooze_auth_key);
 
-	log_debug("raw condition: $condition", {
+	log_debug("raw condition: " . ($condition // ''), {
 		-custom_tag => "ALARM:$run_id:$alarm->{serial}:$alarm->{id}"
 	});
 
@@ -331,8 +330,8 @@ sub evaluate_alarm {
 	#   undef → valve is transitioning (not stable yet)
 	$alarm->{closed_status} = check_delayed_valve_closed($serial);
 
-	my $uses_closed  = ($condition =~ /\$closed\b/);
-	my $uses_leakage = ($condition =~ /\$leakage\b/);
+	my $uses_closed  = (defined $condition && $condition =~ /\$closed\b/);
+	my $uses_leakage = (defined $condition && $condition =~ /\$leakage\b/);
 
 	my $closed = $alarm->{closed_status};
 
@@ -349,45 +348,35 @@ sub evaluate_alarm {
 		}
 	}
 
-	# --------------------------------------------------
-	# VARIABLE INTERPOLATION
-	# --------------------------------------------------
-	# Replace variables in condition string:
-	#   $closed → already resolved above (fast path)
-	#   $flow, $temperature, etc. → resolved dynamically
-	$condition = interpolate_variables($condition, $alarm);
+	# Keep leak_since hysteresis timer in DB in the exact same order as before
+	if ($uses_leakage && defined $alarm->{closed_status} && $alarm->{closed_status} == 1) {
+		my ($flow) = $dbh->selectrow_array(
+			q[SELECT flow FROM samples_cache WHERE serial = ? ORDER BY unix_time DESC LIMIT 1],
+			undef, $serial
+		);
+		$flow ||= 0;
 
-	log_debug("parsed condition: $condition", {
-		-custom_tag => "ALARM:$run_id:$alarm->{serial}:$alarm->{id}"
-	});
+		if ($flow <= 0) {
+			$dbh->do(q[UPDATE alarms SET leak_since = NULL WHERE id = ?], undef, $alarm->{id});
+			$alarm->{leak_since} = undef;
+		} elsif (!$alarm->{leak_since} || $alarm->{leak_since} !~ /^\d+$/) {
+			$dbh->do(q[UPDATE alarms SET leak_since = ? WHERE id = ?], undef, $now, $alarm->{id});
+			$alarm->{leak_since} = $now;
+		}
+	}
 
-	my $eval_alarm_state = 0;
+	# --------------------------------------------------
+	# CONDITION EVALUATION (shared safe logic engine)
+	# --------------------------------------------------
+	# Uses Nabovarme::AlarmEvaluator::evaluate_condition so variable
+	# interpolation and ConditionEvaluator stay consistent with APIAlarmDetail.
+	my $eval_res = Nabovarme::AlarmEvaluator::evaluate_condition($dbh, $alarm);
+	my $eval_alarm_state = $eval_res->{condition_state} ? 1 : 0;
 	my $quoted_id = $dbh->quote($alarm->{id});
 
-	# --------------------------------------------------
-	# CONDITION EVALUATION (safe logic engine)
-	# --------------------------------------------------
-	# The condition string is evaluated using the
-	# Nabovarme::ConditionEvaluator module.
-	#
-	# Example after interpolation:
-	#   "12 > 10 && 1"
-	#
-	# Returns structured result:
-	#   {
-	#       result  => 0|1,
-	#       error   => undef|string,
-	#       warning => undef|string,
-	#       rpn     => [...]
-	#   }
-	#
-	# IMPORTANT:
-	#   - no Perl eval
-	#   - no code execution possible
-	#   - deterministic logic evaluation
-	my $res = Nabovarme::ConditionEvaluator::evaluate($condition);
-
-	$eval_alarm_state = $res->{result};
+	log_debug("parsed condition: " . ($eval_res->{parsed_condition} // ''), {
+		-custom_tag => "ALARM:$run_id:$alarm->{serial}:$alarm->{id}"
+	});
 
 	# --------------------------
 	# CONDITION STATE (ALWAYS UPDATED)
@@ -397,20 +386,20 @@ sub evaluate_alarm {
 	# does not affect notifications by itself
 	my $condition_state = $eval_alarm_state ? 1 : 0;
 
-	my $warn_sql = defined $res->{warning} && length $res->{warning}
-		? $dbh->quote($res->{warning})
+	my $warn_sql = defined $eval_res->{condition_warning} && length $eval_res->{condition_warning}
+		? $dbh->quote($eval_res->{condition_warning})
 		: 'NULL';
 
 	# --------------------------
 	# ERROR HANDLING
 	# --------------------------
-	if ($res->{error}) {
+	if ($eval_res->{condition_error}) {
 
-		log_warn("Condition evaluation error: $res->{error}", {
+		log_warn("Condition evaluation error: $eval_res->{condition_error}", {
 			-custom_tag => "ALARM:$run_id:$alarm->{serial}:$alarm->{id}"
 		});
 
-		my $err = $dbh->quote($res->{error});
+		my $err = $dbh->quote($eval_res->{condition_error});
 
 		$dbh->do(qq[
 			UPDATE alarms
@@ -427,9 +416,9 @@ sub evaluate_alarm {
 	# --------------------------
 	# NORMAL PATH LOGGING
 	# --------------------------
-	log_debug("eval_result=$eval_alarm_state condition=$condition", {
+	log_debug("eval_result=$eval_alarm_state condition=" . ($eval_res->{parsed_condition} // ''), {
 		-custom_tag => "ALARM:$run_id:$alarm->{serial}:$alarm->{id}",
-		rpn => $res->{rpn},
+		rpn         => $eval_res->{rpn},
 	});
 
 	$dbh->do(qq[
@@ -831,7 +820,7 @@ sub resolve_var {
 
 		return $delta + 0; # force numeric
 	}
-	
+
 	# --------------------------------------------------
 	# SCHEMA-BASED SENSOR RESOLUTION (samples_cache)
 	# --------------------------------------------------

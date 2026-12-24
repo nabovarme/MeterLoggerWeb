@@ -11,6 +11,7 @@ use JSON qw(encode_json decode_json);
 use Nabovarme::Utils qw(log_debug log_info log_warn);
 use Nabovarme::Db;
 use Nabovarme::Admin;
+use Nabovarme::AlarmEvaluator;
 
 sub handler {
 	my $r = shift;
@@ -43,9 +44,9 @@ sub handler {
 	my $alarm;
 	eval {
 		my $sth = $dbh->prepare(qq[
-			SELECT alarms.*, meters.info 
-			FROM alarms 
-			LEFT JOIN meters ON alarms.serial = meters.serial 
+			SELECT alarms.*, meters.info
+			FROM alarms
+			LEFT JOIN meters ON alarms.serial = meters.serial
 			WHERE alarms.id = ?
 		]);
 		$sth->execute($id);
@@ -113,9 +114,63 @@ sub handler {
 			return Apache2::Const::OK;
 		}
 
+		my $updated_alarm;
+		eval {
+			my $sth = $dbh->prepare(qq[
+				SELECT alarms.*, meters.info, meters.valve_status, meters.valve_installed, meters.last_updated
+				FROM alarms
+				LEFT JOIN meters ON alarms.serial = meters.serial
+				WHERE alarms.id = ?
+			]);
+			$sth->execute($id);
+			$updated_alarm = $sth->fetchrow_hashref;
+
+			if ($updated_alarm) {
+				if ($updated_alarm->{enabled}) {
+					my $eval_res = Nabovarme::AlarmEvaluator::evaluate_condition($dbh, $updated_alarm);
+					$dbh->do(q[
+						UPDATE alarms
+						SET condition_state = ?,
+							condition_error = ?,
+							condition_warning = ?
+						WHERE id = ?
+					], undef,
+						$eval_res->{condition_state},
+						$eval_res->{condition_error},
+						$eval_res->{condition_warning},
+						$id
+					);
+					$updated_alarm->{condition_state}   = $eval_res->{condition_state};
+					$updated_alarm->{condition_error}   = $eval_res->{condition_error};
+					$updated_alarm->{condition_warning} = $eval_res->{condition_warning};
+				} else {
+					$dbh->do(q[
+						UPDATE alarms
+						SET condition_state = 0,
+							condition_error = NULL,
+							condition_warning = NULL
+						WHERE id = ?
+					], undef, $id);
+					$updated_alarm->{condition_state}   = 0;
+					$updated_alarm->{condition_error}   = undef;
+					$updated_alarm->{condition_warning} = undef;
+				}
+				$updated_alarm->{is_admin} = $is_admin ? 1 : 0;
+			}
+		};
+
+		if ($@) {
+			my $err = $@;
+			log_warn("[APIAlarmDetail] Immediate evaluation failed for alarm ID '$id': " . ($err || ''));
+		}
+
 		log_warn(sprintf("[APIAlarmDetail] Alarm ID %s updated successfully for serial %s", $id, $alarm->{serial} // ''));
 
-		$r->print(encode_json({ success => 1, message => "Alarm updated successfully" }));
+		$r->print(encode_json({
+			success => 1,
+			message => "Alarm updated successfully",
+			alarm   => $updated_alarm,
+		}));
 		return Apache2::Const::OK;
 	}
 
