@@ -17,7 +17,7 @@ use Math::Random::Secure qw(irand);
 use File::Basename;
 use File::Path qw(make_path);
 use DateTime;
-use JSON;
+use JSON qw(encode_json false true);
 use URI::Escape ();
 
 use Nabovarme::Db;
