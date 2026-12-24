@@ -194,10 +194,16 @@ h1 {
 	pointer-events: none;
 	transition: opacity 0.15s ease, visibility 0.15s ease;
 	z-index: 1;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	-webkit-user-select: none;
+	user-select: none;
+	touch-action: manipulation;
 }
 
 .edit-action {
-	padding-left: 24px;
+	padding: 0 28px;
 	background: var(--accent);
 	justify-content: flex-start;
 }
@@ -207,7 +213,7 @@ h1 {
 }
 
 .delete-action {
-	padding-right: 24px;
+	padding: 0 24px;
 	background: var(--danger);
 	justify-content: flex-end;
 }

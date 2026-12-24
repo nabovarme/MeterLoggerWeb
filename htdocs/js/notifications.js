@@ -537,7 +537,11 @@ async function dismissAll() {
 
 function attachSwipe(row, card, onFullSwipe, options = {}) {
 	const canEdit = Boolean(options.canEdit);
-	const drawerWidth = 92;
+	const leftDrawerWidth = 92;
+	const rightDrawerWidth = canEdit ? 112 : 92;
+	const maxLeftSwipe = -160;
+	const maxRightSwipe = canEdit ? 160 : 0;
+
 	let startX = 0;
 	let currentX = 0;
 	let dragging = false;
@@ -644,13 +648,13 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		if (dx < 0) {
 			if (editAction) editAction.dataset.armed = '0';
 			if (del) del.dataset.armed = '0';
-			currentX = Math.max(dx, -160);
+			currentX = Math.max(dx, maxLeftSwipe);
 			setDrawerState('left');
 			card.style.transform = `translateX(${currentX}px)`;
 		} else if (dx > 0 && canEdit) {
 			if (editAction) editAction.dataset.armed = '0';
 			if (del) del.dataset.armed = '0';
-			currentX = Math.min(dx, 140);
+			currentX = Math.min(dx, maxRightSwipe);
 			setDrawerState('right');
 			card.style.transform = `translateX(${currentX}px)`;
 		} else {
@@ -669,11 +673,11 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 			commitDelete();
 		} else if (currentX < -45) {
 			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = `translateX(-${drawerWidth}px)`;
+			card.style.transform = `translateX(-${leftDrawerWidth}px)`;
 			setDrawerState('left');
 		} else if (canEdit && currentX > 45) {
 			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = `translateX(${drawerWidth}px)`;
+			card.style.transform = `translateX(${rightDrawerWidth}px)`;
 			setDrawerState('right');
 		} else {
 			card.style.transition = 'transform 0.2s ease';
@@ -695,12 +699,12 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		if (commitPending || sliderDragging) return;
 
 		if (wheelOffset < -45) {
-			wheelOffset = -drawerWidth;
+			wheelOffset = -leftDrawerWidth;
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = `translateX(${wheelOffset}px)`;
 			setDrawerState('left');
 		} else if (canEdit && wheelOffset > 45) {
-			wheelOffset = drawerWidth;
+			wheelOffset = rightDrawerWidth;
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = `translateX(${wheelOffset}px)`;
 			setDrawerState('right');
@@ -738,11 +742,9 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 
 		const multiplier = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 120 : 1);
 		const deltaX = e.deltaX * multiplier;
-		const minOffset = -160;
-		const maxOffset = canEdit ? 140 : 0;
 
 		card.style.transition = 'none';
-		wheelOffset = Math.min(maxOffset, Math.max(wheelOffset - deltaX, minOffset));
+		wheelOffset = Math.min(maxRightSwipe, Math.max(wheelOffset - deltaX, maxLeftSwipe));
 
 		if (wheelOffset < 0) {
 			setDrawerState('left');
