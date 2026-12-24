@@ -27,7 +27,7 @@ sub normalize_urgency {
 	return $VALID_URGENCY{$val} ? $val : 'high';
 }
 
-# Parse raw down_message / up_message into clean push body and extracted <...> URLs
+# Parse raw down_message / up_message into clean push body and extracted URLs
 sub format_push_message {
 	my ($raw) = @_;
 	my $text = defined $raw ? $raw : '';
@@ -40,20 +40,21 @@ sub format_push_message {
 		$snooze_url =~ s/[>\)\]]+$//;
 	}
 
-	my ($detail_url) = $text =~ m{(https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*)}i;
+	my ($detail_url) = $text =~ m{(https?://\S*(?:alarms_detail\.epl|alarms_detail\.html|detail\.epl)\S*)}i;
 	if (defined $detail_url) {
 		$detail_url =~ s/[>\)\]]+$//;
 	}
 
-	# Fjern "Snooze <url>" / "Snooze url" og selve URL'erne
+	# Remove "Snooze <url>" / "Snooze url" and the URLs themselves
 	$text =~ s/\s*\bSnooze\s*<?https?:\/\/\S*snooze\.html\S*>?//gi;
 	$text =~ s/\s*<?https?:\/\/\S*snooze\.html\S*>?//gi;
-	$text =~ s/\s*\(\s*<?https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*>?\s*\)//gi;
-	$text =~ s/\s*<?https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*>?//gi;
+	$text =~ s/\s*\(\s*<?https?:\/\/\S*(?:alarms_detail\.epl|alarms_detail\.html|detail\.epl)\S*>?\s*\)//gi;
+	$text =~ s/\s*<?https?:\/\/\S*(?:alarms_detail\.epl|alarms_detail\.html|detail\.epl)\S*>?//gi;
 
-	# Ryd tomme parenteser/vinkelparenteser og whitespace
+	# Clean up empty brackets/parens, stray closing parens after stripped URLs, and extra whitespace
 	$text =~ s/\(\s*\)//g;
 	$text =~ s/<\s*>//g;
+	$text =~ s/(\S)\s+\)/$1/g;
 	$text =~ s/\s+([.,;:!?])/$1/g;
 	$text =~ s/\s{2,}/ /g;
 	$text =~ s/^\s+|\s+$//g;
