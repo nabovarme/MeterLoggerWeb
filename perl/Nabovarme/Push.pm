@@ -119,6 +119,15 @@ sub _append_query_param {
 	return $url . $sep . uri_escape($key) . '=' . uri_escape($val);
 }
 
+sub _normalize_notifications_url {
+	my ($url, $msg_id) = @_;
+	return $url unless defined $url && $url ne '' && defined $msg_id && $msg_id ne '';
+	return $url unless $url =~ m{^(?:https?://[^/]+)?/?notifications\.html(?:\?|$)};
+
+	my $normalized = ($url =~ m{^(?:https?://|/)}) ? $url : '/' . $url;
+	return _append_query_param($normalized, 'id', $msg_id);
+}
+
 # send_notification_to_phone
 sub send_notification_to_phone {
 	my ($class, $phone, $payload_args) = @_;
@@ -236,20 +245,19 @@ sub send_notification_to_phone {
 
 	if (defined $msg_id && $msg_id ne '') {
 		$payload_data{notification_id} = "$msg_id";
-
-		if ($payload_data{url} && $payload_data{url} =~ m{^/?notifications\.html(?:\?|$)}) {
-			my $normalized_url = $payload_data{url} =~ m{^/} ? $payload_data{url} : '/' . $payload_data{url};
-			$payload_data{url} = _append_query_param($normalized_url, 'id', $msg_id);
-		}
+		$payload_data{url} = _normalize_notifications_url($payload_data{url}, $msg_id);
 
 		if ($payload_data{actions} && ref($payload_data{actions}) eq 'ARRAY') {
+			my @updated_actions;
 			for my $act (@{$payload_data{actions}}) {
-				next unless ref($act) eq 'HASH' && defined $act->{url};
-				if ($act->{url} =~ m{^/?notifications\.html(?:\?|$)}) {
-					my $normalized_act_url = $act->{url} =~ m{^/} ? $act->{url} : '/' . $act->{url};
-					$act->{url} = _append_query_param($normalized_act_url, 'id', $msg_id);
+				next unless ref($act) eq 'HASH';
+				my %act_copy = %$act;
+				if (defined $act_copy{url}) {
+					$act_copy{url} = _normalize_notifications_url($act_copy{url}, $msg_id);
 				}
+				push @updated_actions, \%act_copy;
 			}
+			$payload_data{actions} = \@updated_actions;
 		}
 
 		if ($phone) {

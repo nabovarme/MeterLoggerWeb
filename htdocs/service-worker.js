@@ -22,10 +22,20 @@ self.addEventListener('push', function(event) {
 
 	const tag = payload.tag || 'meter-alarm-default';
 	let alarmId = payload.alarm_id !== undefined && payload.alarm_id !== null ? String(payload.alarm_id) : '';
-	if (!alarmId && payload.url) {
+	let notificationId =
+		payload.notification_id !== undefined && payload.notification_id !== null
+			? String(payload.notification_id)
+			: '';
+
+	if (payload.url) {
 		try {
 			const parsedUrl = new URL(payload.url, self.location.origin);
-			alarmId = parsedUrl.searchParams.get('alarm_id') || '';
+			if (!alarmId) {
+				alarmId = parsedUrl.searchParams.get('alarm_id') || '';
+			}
+			if (!notificationId) {
+				notificationId = parsedUrl.searchParams.get('id') || '';
+			}
 		} catch (e) {
 			// Ignore malformed URLs
 		}
@@ -44,6 +54,7 @@ self.addEventListener('push', function(event) {
 		data: {
 			url: payload.url || '/',
 			alarm_id: alarmId,
+			notification_id: notificationId,
 			actionUrls: {}
 		}
 	};
@@ -70,12 +81,14 @@ self.addEventListener('push', function(event) {
 	);
 });
 
-function postOverlayMessage(client, key, alarmId) {
+function postOverlayMessage(client, key, alarmId, notificationId) {
 	return Promise.resolve(
 		client.postMessage({
 			type: 'OPEN_NOTIFICATIONS_OVERLAY',
 			key: key,
-			alarm_id: alarmId
+			alarm_id: alarmId,
+			id: notificationId,
+			notification_id: notificationId
 		})
 	);
 }
@@ -103,6 +116,9 @@ self.addEventListener('notificationclick', function(event) {
 				const alarmId =
 					targetUrlObj.searchParams.get('alarm_id') ||
 					(notifData.alarm_id ? String(notifData.alarm_id) : '');
+				const notificationId =
+					targetUrlObj.searchParams.get('id') ||
+					(notifData.notification_id ? String(notifData.notification_id) : '');
 
 				// 1. If the web app is already open, focus it and open the overlay via postMessage
 				for (let i = 0; i < clientList.length; i++) {
@@ -116,12 +132,12 @@ self.addEventListener('notificationclick', function(event) {
 						) {
 							return client.focus().then(function(focusedClient) {
 								const activeClient = focusedClient || client;
-								return postOverlayMessage(activeClient, key, alarmId).then(function() {
+								return postOverlayMessage(activeClient, key, alarmId, notificationId).then(function() {
 									return activeClient;
 								});
 							}).catch(function(err) {
 								console.warn('Could not focus/post overlay message:', err);
-								return postOverlayMessage(client, key, alarmId);
+								return postOverlayMessage(client, key, alarmId, notificationId);
 							});
 						}
 					} catch (e) {
@@ -134,6 +150,7 @@ self.addEventListener('notificationclick', function(event) {
 				fallbackUrl.searchParams.set('notifications', '1');
 				if (key) fallbackUrl.searchParams.set('key', key);
 				if (alarmId) fallbackUrl.searchParams.set('alarm_id', alarmId);
+				if (notificationId) fallbackUrl.searchParams.set('id', notificationId);
 
 				if (clients.openWindow) {
 					return clients.openWindow(fallbackUrl.href);
