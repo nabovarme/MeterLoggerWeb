@@ -233,6 +233,8 @@ async function loadNotifications() {
 			return true;
 		});
 
+		const visibleIds = new Set(items.map(item => String(item.id)));
+
 		if (!items.length) {
 			list.innerHTML = '<div class="empty">No new notifications</div>';
 			updateDeleteAllState();
@@ -249,11 +251,16 @@ async function loadNotifications() {
 		}
 
 		const hasDeepLinkTarget = Boolean(highlightAlarmId || highlightNotifId);
-		if (hasDeepLinkTarget && (data.alarm_not_found || data.notification_not_found)) {
-			const message = data.alarm_not_found
-				? 'That alarm was already deleted'
-				: 'That notification was already deleted';
-			showDeletedAlarmNotice(message);
+		const clickedIdPresent = Boolean(highlightNotifId && visibleIds.has(String(highlightNotifId)));
+
+		if (hasDeepLinkTarget && data.alarm_not_found) {
+			showDeletedAlarmNotice('That alarm was already deleted');
+			clearDeepLinkParams();
+		} else if (highlightNotifId && data.notification_not_found) {
+			showDeletedAlarmNotice('That notification was already dismissed');
+			clearDeepLinkParams();
+		} else if (highlightNotifId && !clickedIdPresent && !data.notification_not_found) {
+			showDeletedAlarmNotice('Showing the latest notification for this alarm');
 			clearDeepLinkParams();
 		}
 	} catch (err) {

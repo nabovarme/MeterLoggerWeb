@@ -69,29 +69,13 @@ sub handler {
 		my @items;
 		my %seen_meter_buckets;
 		my %detail_url_cache;
-		my %orphan_alarm_ids;
-		my $requested_alarm_found = 0;
-		my $requested_notif_found = 0;
 
 		while (my $row = $sth->fetchrow_hashref) {
 			my $is_up = 0;
 
-			if (defined $requested_notif_id && defined $row->{id} && int($row->{id}) == $requested_notif_id) {
-				if (!defined $row->{alarm_id} || defined $row->{joined_alarm_id}) {
-					$requested_notif_found = 1;
-				}
-			}
-
 			if (defined $row->{alarm_id}) {
-				# Hide if alarm row was deleted and track orphan alarm IDs
-				unless (defined $row->{joined_alarm_id}) {
-					$orphan_alarm_ids{ int($row->{alarm_id}) } = 1;
-					next;
-				}
-
-				if (defined $requested_alarm_id && int($row->{alarm_id}) == $requested_alarm_id) {
-					$requested_alarm_found = 1;
-				}
+				# Hide if alarm row was deleted
+				next unless defined $row->{joined_alarm_id};
 
 				my $meter_key = defined $row->{serial} && length $row->{serial}
 					? $row->{serial}
@@ -151,14 +135,24 @@ sub handler {
 			push @items, $row;
 		}
 
-		my $alarm_not_found = (defined $requested_alarm_id && !$requested_alarm_found) ? 1 : 0;
-		my $notif_not_found = (defined $requested_notif_id && !$requested_notif_found) ? 1 : 0;
-
-		if ($alarm_not_found && defined $requested_alarm_id && exists $orphan_alarm_ids{$requested_alarm_id}) {
-			$dbh->do(
-				q[UPDATE push_messages SET dismissed = 1 WHERE phone = ? AND dismissed = 0 AND alarm_id = ?],
-				undef, $phone, $requested_alarm_id
+		my $alarm_not_found = 0;
+		if (defined $requested_alarm_id) {
+			my ($alarm_exists) = $dbh->selectrow_array(
+				q[SELECT 1 FROM alarms WHERE id = ? LIMIT 1],
+				undef, $requested_alarm_id
 			);
+			$alarm_not_found = $alarm_exists ? 0 : 1;
+		}
+
+		my $notif_not_found = 0;
+		if (defined $requested_notif_id) {
+			my ($dismissed) = $dbh->selectrow_array(
+				q[SELECT dismissed FROM push_messages WHERE id = ? AND phone = ? LIMIT 1],
+				undef, $requested_notif_id, $phone
+			);
+			if (!defined $dismissed || int($dismissed) == 1) {
+				$notif_not_found = 1;
+			}
 		}
 
 		$r->print(encode_json({
@@ -170,7 +164,7 @@ sub handler {
 		return Apache2::Const::OK;
 	}
 
-	# POST: Soft-delete single notification ({ id, alarm_id? }) or all ({ all: true })
+	# POST: Soft-delete single notification ({ id }) or all ({ all: true })
 	if ($r->method eq 'POST') {
 		my $body = '';
 		my $len = $r->headers_in->{'Content-Length'} || 0;
@@ -193,29 +187,10 @@ sub handler {
 			return Apache2::Const::OK;
 		}
 
-		my $alarm_id = (defined $data->{alarm_id} && $data->{alarm_id} =~ /^\d+$/)
-			? $data->{alarm_id}
-			: undef;
-
-		if (!defined $alarm_id) {
-			($alarm_id) = $dbh->selectrow_array(
-				q[SELECT alarm_id FROM push_messages WHERE id = ? AND phone = ?],
-				undef, $id, $phone
-			);
-		}
-
-		if (defined $alarm_id) {
-			# Dismiss target row and all other undismissed notifications for this alarm_id
-			$dbh->do(
-				q[UPDATE push_messages SET dismissed = 1 WHERE phone = ? AND dismissed = 0 AND (id = ? OR alarm_id = ?)],
-				undef, $phone, $id, $alarm_id
-			);
-		} else {
-			$dbh->do(
-				q[UPDATE push_messages SET dismissed = 1 WHERE id = ? AND phone = ?],
-				undef, $id, $phone
-			);
-		}
+		$dbh->do(
+			q[UPDATE push_messages SET dismissed = 1 WHERE id = ? AND phone = ? AND dismissed = 0],
+			undef, $id, $phone
+		);
 
 		$r->print(encode_json({ success => 1 }));
 		return Apache2::Const::OK;
