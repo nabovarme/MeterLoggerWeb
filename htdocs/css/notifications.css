@@ -172,23 +172,44 @@ h1 {
 	transition: opacity 0.2s ease;
 }
 
+.edit-action,
 .delete-action {
 	position: absolute;
 	inset: 0;
-	padding-right: 24px;
-	background: var(--danger);
 	display: flex;
 	align-items: center;
-	justify-content: flex-end;
 	color: #fff;
 	font-weight: 600;
 	font-size: 14px;
 	cursor: pointer;
 	opacity: 0;
 	pointer-events: none;
+	transition: opacity 0.15s ease;
+	z-index: 1;
 }
 
-.swipe-row.swiping .delete-action {
+.edit-action {
+	padding-left: 24px;
+	background: var(--accent);
+	justify-content: flex-start;
+}
+
+.edit-action:hover {
+	background: var(--accent-hover);
+}
+
+.delete-action {
+	padding-right: 24px;
+	background: var(--danger);
+	justify-content: flex-end;
+}
+
+.delete-action:hover {
+	background: var(--danger-hover);
+}
+
+.swipe-row.swipe-right .edit-action,
+.swipe-row.swipe-left .delete-action {
 	opacity: 1;
 	pointer-events: auto;
 }
