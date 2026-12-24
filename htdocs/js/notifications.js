@@ -64,6 +64,18 @@ function showDeletedAlarmNotice(message = 'That alarm was already deleted') {
 	el._timer = window.setTimeout(dismissDeletedAlarmNotice, NOTICE_MS);
 }
 
+function supportsSwipeToDelete() {
+	const hasTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+	const coarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+	const finePointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+	return Boolean(hasTouch || coarsePointer || finePointer);
+}
+
+function syncSwipeCapabilityClass() {
+	if (!document.body) return;
+	document.body.classList.toggle('swipe-enabled', supportsSwipeToDelete());
+}
+
 function humanDuration(seconds) {
 	if (seconds === undefined || seconds === null) return '';
 	if (seconds >= 31536000) return '1 year';
@@ -458,6 +470,70 @@ function attachSwipe(row, card, onFullSwipe) {
 		}
 		currentX = 0;
 	});
+
+	// Trackpad / horizontal-wheel swipe (e.g. macOS & Windows precision touchpads)
+	let wheelOffset = 0;
+	let wheelResetTimer = null;
+	let wheelCommitted = false;
+
+	const resetWheelState = () => {
+		wheelOffset = 0;
+		wheelCommitted = false;
+		wheelResetTimer = null;
+	};
+
+	row.addEventListener('wheel', e => {
+		if (wheelCommitted) return;
+		if (e.target.closest('input[type="range"], button, a')) return;
+
+		const absX = Math.abs(e.deltaX);
+		const absY = Math.abs(e.deltaY);
+		if (absX < 4 || absX <= absY) return;
+
+		document.body.classList.add('swipe-enabled');
+		e.preventDefault();
+
+		if (wheelResetTimer) {
+			clearTimeout(wheelResetTimer);
+			wheelResetTimer = null;
+		}
+
+		// Scale line/page deltaModes so trackpad feel stays consistent
+		const multiplier = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 120 : 1);
+		const deltaX = e.deltaX * multiplier;
+
+		card.style.transition = 'none';
+		wheelOffset = Math.min(0, Math.max(wheelOffset - deltaX, -160));
+
+		if (wheelOffset < 0) {
+			row.classList.add('swiping');
+			card.style.transform = `translateX(${wheelOffset}px)`;
+		} else {
+			card.style.transform = 'translateX(0)';
+			row.classList.remove('swiping');
+		}
+
+		wheelResetTimer = setTimeout(() => {
+			card.style.transition = 'transform 0.2s ease';
+			if (wheelOffset < -130) {
+				wheelCommitted = true;
+				row.classList.add('swiping');
+				card.style.transform = 'translateX(-100%)';
+				onFullSwipe();
+				wheelResetTimer = null;
+			} else if (wheelOffset < -45) {
+				wheelOffset = -92;
+				row.classList.add('swiping');
+				card.style.transform = 'translateX(-92px)';
+			} else {
+				card.style.transform = 'translateX(0)';
+				wheelResetTimer = setTimeout(() => {
+					row.classList.remove('swiping');
+					resetWheelState();
+				}, 200);
+			}
+		}, 160);
+	}, { passive: false });
 }
 
 function escapeHtml(str) {
@@ -475,4 +551,5 @@ if (noticeCloseBtn) {
 	noticeCloseBtn.addEventListener('click', dismissDeletedAlarmNotice);
 }
 
+syncSwipeCapabilityClass();
 loadNotifications();

@@ -176,6 +176,7 @@ h1 {
 .swipe-row {
 	position: relative;
 	overflow: hidden;
+	overscroll-behavior-x: contain;
 	border-radius: 8px;
 	background: var(--card);
 	border: 1px solid var(--border);
@@ -267,6 +268,11 @@ h1 {
 		align-items: center;
 		justify-content: center;
 	}
+}
+
+/* Hide per-card [x] whenever swipe-to-delete is available */
+body.swipe-enabled .card-delete-btn {
+	display: none;
 }
 
 .body {
