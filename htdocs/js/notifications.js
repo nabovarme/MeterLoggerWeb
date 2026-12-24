@@ -235,11 +235,12 @@ function createRow(item) {
 
 	let detailPill = '';
 	const hasInlinePill = formattedTitle.includes('notif-link-pill') || formattedBody.includes('notif-link-pill');
-	if (!hasInlinePill && item.url && isSafeNotificationUrl(item.url)) {
+	const candidateDetailUrl = item.detail_url || item.url;
+	if (!hasInlinePill && candidateDetailUrl && isSafeNotificationUrl(candidateDetailUrl)) {
 		try {
-			const parsedUrl = new URL(item.url, window.location.origin);
+			const parsedUrl = new URL(candidateDetailUrl, window.location.origin);
 			if (parsedUrl.pathname.includes('detail.epl') || parsedUrl.pathname.includes('alarms_detail.epl')) {
-				detailPill = `<div class="card-actions">${renderLinkPill(item.url)}</div>`;
+				detailPill = `<div class="card-actions">${renderLinkPill(candidateDetailUrl)}</div>`;
 			}
 		} catch (e) {
 			// Ignore malformed URL

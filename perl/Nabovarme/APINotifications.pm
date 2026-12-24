@@ -7,9 +7,11 @@ use Apache2::RequestRec ();
 use Apache2::RequestIO ();
 use Apache2::Const -compile => qw(OK HTTP_FORBIDDEN HTTP_SERVICE_UNAVAILABLE HTTP_BAD_REQUEST);
 use JSON qw(encode_json decode_json);
+use URI::Escape qw(uri_escape);
 
 use Nabovarme::Db;
 use Nabovarme::Admin;
+use Nabovarme::Push;
 
 sub handler {
 	my $r = shift;
@@ -45,7 +47,9 @@ sub handler {
 				a.default_snooze,
 				a.snooze,
 				a.alarm_state,
-				a.`repeat`
+				a.`repeat`,
+				a.down_message,
+				a.up_message
 			FROM push_messages pm
 			LEFT JOIN alarms a ON a.id = pm.alarm_id
 			WHERE pm.phone = ?
@@ -56,8 +60,11 @@ sub handler {
 
 		my @items;
 		my %seen_meter_buckets;
+		my %detail_url_cache;
 
 		while (my $row = $sth->fetchrow_hashref) {
+			my $is_up = 0;
+
 			if (defined $row->{alarm_id}) {
 				# Hide if alarm row was deleted
 				next unless defined $row->{joined_alarm_id};
@@ -66,7 +73,7 @@ sub handler {
 					? $row->{serial}
 					: "alarm:" . $row->{alarm_id};
 
-				my $is_up = (defined $row->{alarm_state} && $row->{alarm_state} == 0) ? 1 : 0;
+				$is_up = (defined $row->{alarm_state} && $row->{alarm_state} == 0) ? 1 : 0;
 				my $bucket = $is_up ? 'up' : 'down';
 
 				next if $seen_meter_buckets{"$meter_key:$bucket"}++;
@@ -82,7 +89,41 @@ sub handler {
 				$row->{snooze_auth_key} = undef;
 			}
 
+			# Derive detail_url on-the-fly from alarm templates (expanding $serial and $id)
+			my $detail_url;
+			if (defined $row->{alarm_id}) {
+				my $cache_key = $row->{alarm_id} . ':' . ($is_up ? 'up' : 'down');
+				if (exists $detail_url_cache{$cache_key}) {
+					$detail_url = $detail_url_cache{$cache_key};
+				} else {
+					my $raw_msg = $is_up
+						? ($row->{up_message}   // $row->{down_message})
+						: ($row->{down_message} // $row->{up_message});
+
+					if (defined $raw_msg && $raw_msg ne '') {
+						my $serial_val = defined $row->{serial} ? $row->{serial} : '';
+						my $id_val     = defined $row->{alarm_id} ? $row->{alarm_id} : '';
+						$raw_msg =~ s/\$serial\b/$serial_val/g;
+						$raw_msg =~ s/\$id\b/$id_val/g;
+
+						my %parsed = Nabovarme::Push::format_push_message($raw_msg);
+						$detail_url = $parsed{detail_url};
+					}
+
+					# Fallback to meter details page when alarm belongs to a meter serial
+					if ((!defined $detail_url || $detail_url eq '')
+						&& defined $row->{serial} && length $row->{serial}) {
+						$detail_url = '/detail.epl?serial=' . uri_escape($row->{serial});
+					}
+
+					$detail_url_cache{$cache_key} = $detail_url;
+				}
+			}
+			$row->{detail_url} = $detail_url if defined $detail_url && $detail_url ne '';
+
 			delete $row->{joined_alarm_id};
+			delete $row->{down_message};
+			delete $row->{up_message};
 			push @items, $row;
 		}
 

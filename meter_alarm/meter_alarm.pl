@@ -1254,14 +1254,19 @@ sub push_send {
 		renotify => JSON::true,
 		urgency  => $is_active ? 'high' : 'normal',
 	);
+	$push_payload{detail_url} = $parsed{detail_url} if defined $parsed{detail_url} && $parsed{detail_url} ne '';
 
 	if ($is_active) {
 		$push_payload{requireInteraction} = JSON::true;
 		$push_payload{vibrate} = [500, 250, 500, 250, 500];
 
-		$push_payload{actions} = [
+		my @actions = (
 			{ action => "view", title => "Notifications", url => $url }
-		];
+		);
+		if (defined $parsed{detail_url} && $parsed{detail_url} ne '') {
+			push @actions, { action => "detail", title => "Details", url => $parsed{detail_url} };
+		}
+		$push_payload{actions} = \@actions;
 	} else {
 		$push_payload{vibrate} = [100, 50, 100];
 	}
