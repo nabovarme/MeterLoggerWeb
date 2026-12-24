@@ -6,6 +6,28 @@ const isEmbedded = params.get('embed') === '1';
 const MAX_SNOOZE_SEC = 31536000; // 1 year
 const NOTICE_MS = 3800;
 
+const rowDrawerControllers = new WeakMap();
+
+function closeAllDrawers(exceptRow = null) {
+	document.querySelectorAll('#list .swipe-row.swipe-left, #list .swipe-row.swipe-right, #list .swipe-row.swiping').forEach(row => {
+		if (exceptRow && row === exceptRow) return;
+		const ctrl = rowDrawerControllers.get(row);
+		if (ctrl) {
+			ctrl.close();
+		} else {
+			row.classList.remove('swiping', 'swipe-left', 'swipe-right');
+			const card = row.querySelector('.card');
+			if (card) {
+				card.style.transition = 'transform 0.2s ease';
+				card.style.transform = 'translateX(0)';
+			}
+			row.querySelectorAll('.edit-action, .delete-action').forEach(btn => {
+				btn.dataset.armed = '0';
+			});
+		}
+	});
+}
+
 function closeNotifications() {
 	if (isEmbedded && window.parent !== window) {
 		window.parent.postMessage('close-notifications', '*');
@@ -202,6 +224,55 @@ function formatMessageWithLinks(text, options = {}) {
 	return result.replace(/\s+([.,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
+function bindActionTap(el, handler) {
+	if (!el) return;
+	let lastHandled = 0;
+	let touchStartX = 0;
+	let touchStartY = 0;
+	let touchMoved = false;
+
+	const onTouchStart = (e) => {
+		if (!e.touches || !e.touches.length) return;
+		touchStartX = e.touches[0].clientX;
+		touchStartY = e.touches[0].clientY;
+		touchMoved = false;
+	};
+
+	const onTouchMove = (e) => {
+		if (!e.touches || !e.touches.length) return;
+		if (
+			Math.abs(e.touches[0].clientX - touchStartX) > 10 ||
+			Math.abs(e.touches[0].clientY - touchStartY) > 10
+		) {
+			touchMoved = true;
+		}
+	};
+
+	const run = (e) => {
+		if (e.type === 'touchend' && touchMoved) return;
+
+		const now = Date.now();
+		if (now - lastHandled < 350) return;
+
+		const row = el.closest('.swipe-row');
+		const isOpenForSide = el.classList.contains('edit-action')
+			? Boolean(row && row.classList.contains('swipe-right'))
+			: Boolean(row && row.classList.contains('swipe-left'));
+
+		if (el.dataset.armed !== '1' && !isOpenForSide) return;
+
+		lastHandled = now;
+		e.preventDefault();
+		e.stopPropagation();
+		handler();
+	};
+
+	el.addEventListener('touchstart', onTouchStart, { passive: true });
+	el.addEventListener('touchmove', onTouchMove, { passive: true });
+	el.addEventListener('touchend', run, { passive: false });
+	el.addEventListener('click', run);
+}
+
 async function loadNotifications() {
 	const list = document.getElementById('list');
 	try {
@@ -283,9 +354,7 @@ function createRow(item) {
 		editAction.className = 'edit-action';
 		editAction.textContent = 'Edit alarm';
 		editAction.dataset.armed = '0';
-		editAction.onclick = (e) => {
-			e.stopPropagation();
-			if (editAction.dataset.armed !== '1') return;
+		bindActionTap(editAction, () => {
 			const targetUrl = `/alarms_detail.html?id=${encodeURIComponent(item.alarm_id)}`;
 			try {
 				if (window.top && window.top !== window) {
@@ -296,18 +365,16 @@ function createRow(item) {
 				// Fallback if cross-origin prevents accessing window.top
 			}
 			window.location.href = targetUrl;
-		};
+		});
 	}
 
 	const del = document.createElement('div');
 	del.className = 'delete-action';
 	del.textContent = 'Delete';
 	del.dataset.armed = '0';
-	del.onclick = (e) => {
-		e.stopPropagation();
-		if (del.dataset.armed !== '1') return;
+	bindActionTap(del, () => {
 		dismissItem(item.id, row, item.alarm_id);
-	};
+	});
 
 	const card = document.createElement('div');
 	const matchesKey = highlightKey && item.snooze_auth_key &&
@@ -491,6 +558,25 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		row.classList.toggle('swipe-right', dir === 'right');
 	};
 
+	const closeDrawer = () => {
+		dragging = false;
+		currentX = 0;
+		wheelOffset = 0;
+		if (snapBackTimer) {
+			clearTimeout(snapBackTimer);
+			snapBackTimer = null;
+		}
+		if (wheelSettleTimer) {
+			clearTimeout(wheelSettleTimer);
+			wheelSettleTimer = null;
+		}
+		setDrawerState('none');
+		card.style.transition = 'transform 0.2s ease';
+		card.style.transform = 'translateX(0)';
+	};
+
+	rowDrawerControllers.set(row, { close: closeDrawer });
+
 	const slider = card.querySelector('.snooze-slider');
 	if (slider) {
 		const markSliderStart = () => {
@@ -541,6 +627,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	card.addEventListener('touchstart', e => {
 		if (commitPending || sliderDragging || Date.now() < sliderCooldownUntil) return;
 		if (e.target.closest('input[type="range"], button, a')) return;
+		closeAllDrawers(row);
 		if (snapBackTimer) {
 			clearTimeout(snapBackTimer);
 			snapBackTimer = null;
@@ -636,6 +723,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		const absY = Math.abs(e.deltaY);
 		if (absX < 4 || absX <= absY) return;
 
+		closeAllDrawers(row);
 		document.body.classList.add('swipe-enabled');
 		e.preventDefault();
 		e.stopPropagation();
@@ -685,16 +773,14 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 
 	if (del) {
 		del.addEventListener('pointerdown', e => {
-			if (Date.now() - lastWheelTime < 300) {
-				del.dataset.armed = '0';
+			if (Date.now() - lastWheelTime < 80) {
 				e.preventDefault();
 			}
 		});
 	}
 	if (editAction) {
 		editAction.addEventListener('pointerdown', e => {
-			if (Date.now() - lastWheelTime < 300) {
-				editAction.dataset.armed = '0';
+			if (Date.now() - lastWheelTime < 80) {
 				e.preventDefault();
 			}
 		});
@@ -710,6 +796,17 @@ function escapeHtml(str) {
 		"'": '&#39;'
 	}[s]));
 }
+
+document.addEventListener('click', (e) => {
+	if (e.target.closest('.edit-action, .delete-action')) return;
+	closeAllDrawers();
+});
+
+document.addEventListener('keydown', (e) => {
+	if (e.key === 'Escape') {
+		closeAllDrawers();
+	}
+});
 
 const noticeCloseBtn = document.getElementById('deleted-alarm-close');
 if (noticeCloseBtn) {
