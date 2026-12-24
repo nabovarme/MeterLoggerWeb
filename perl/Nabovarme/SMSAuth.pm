@@ -8,6 +8,7 @@ use Apache2::Const -compile => qw(OK REDIRECT HTTP_NOT_FOUND HTTP_SERVICE_UNAVAI
 use CGI::Cookie ();
 use CGI;
 use Math::Random::Secure qw(rand);
+use URI::Escape qw(uri_escape);
 use DBI;
 use utf8;
 
@@ -75,7 +76,7 @@ sub handler {
 			if (index($orig_uri, $logout_path) >= 0) {
 				return logout_handler($r);
 			}
-		}	
+		}
 
 		# Default to login handler
 		return login_handler($r);
@@ -86,20 +87,50 @@ sub handler {
 	return Apache2::Const::HTTP_SERVICE_UNAVAILABLE;
 }
 
+# Find the user's meter serial when they own exactly one enabled meter
+sub resolve_user_meter_serial {
+	my ($dbh, $phone) = @_;
+	return undef unless $dbh && defined $phone && $phone ne '';
+
+	my $normalized = $phone;
+	my $phone_obj = Nabovarme::Number::Phone->new($phone);
+	if ($phone_obj && $phone_obj->is_valid) {
+		$normalized = $phone_obj->compact || $phone;
+	}
+
+	my $sth = $dbh->prepare(q[
+		SELECT serial
+		FROM meters
+		WHERE enabled = 1
+		  AND FIND_IN_SET(?, sms_notification) > 0
+		ORDER BY serial ASC
+		LIMIT 2
+	]);
+	$sth->execute($normalized);
+
+	my @serials;
+	while (my ($serial) = $sth->fetchrow_array) {
+		push @serials, $serial if defined $serial && $serial ne '';
+	}
+
+	return $serials[0] if @serials == 1;
+	return undef;
+}
+
 # Handles login state machine: new -> login -> sms_code_sent -> sms_code_verified
 sub login_handler {
 	my $r = shift;
-	
-	my $login_path = $r->dir_config('LoginPath') || '/private/login.html';
-	my $logout_path = $r->dir_config('LogoutPath') || 'logout';
-	my $logged_out_path = $r->dir_config('LoggedOutPath') || '/logged_out.html';
-	my $sms_code_path = $r->dir_config('SMSCodePath') || '/private/sms_code.html';
-	my $default_path = $r->dir_config('DefaultPath') || '/';
+
+	my $login_path        = $r->dir_config('LoginPath') || '/private/login.html';
+	my $logout_path       = $r->dir_config('LogoutPath') || 'logout';
+	my $logged_out_path   = $r->dir_config('LoggedOutPath') || '/logged_out.html';
+	my $sms_code_path     = $r->dir_config('SMSCodePath') || '/private/sms_code.html';
+	my $default_path      = $r->dir_config('DefaultPath') || '/';
 	my $user_admin_access = $r->dir_config('UserAdminAccess') || '';
 
 	# Get the template from the environment variable, or fall back to a default
 	my $sms_template = $ENV{'NOTIFICATION_SMS_CODE_MESSAGE'} || 'SMS Code: {sms_code}';
-	
+
 	my ($dbh, $sth, $d);
 	if ($dbh = Nabovarme::Db->my_connect) {
 
@@ -128,9 +159,9 @@ sub login_handler {
 			# Set the new cookie early so it's only set once
 			add_set_cookie_once($r, $cookie);
 		}
-	
+
 		my $quoted_passed_cookie_token = $dbh->quote($passed_cookie_token || $cookie_token);
-	
+
 		# Look up authentication state by token
 		$sth = $dbh->prepare(qq[SELECT `auth_state` FROM sms_auth WHERE cookie_token LIKE $quoted_passed_cookie_token LIMIT 1]);
 		$sth->execute;
@@ -138,7 +169,7 @@ sub login_handler {
 			if ($d->{auth_state} =~ /new/i) {
 				# Update state to 'login'
 				$dbh->do(qq[UPDATE sms_auth SET auth_state = 'login', unix_time = ] . time() . qq[ WHERE cookie_token = $quoted_passed_cookie_token]) or warn $!;
-				
+
 				add_set_cookie_once($r, $cookie);
 				$r->err_headers_out->add('Location' => $login_path);
 				return Apache2::Const::REDIRECT;
@@ -151,7 +182,7 @@ sub login_handler {
 				my $id = $cgi->param('id');
 				my $user_is_in_db = undef;
 				my $normalized_phone = undef;
-	
+
 				if ($id) {
 					# Validate and normalize phone number using Nabovarme::Number::Phone
 					my $phone_obj = Nabovarme::Number::Phone->new($id);
@@ -167,13 +198,13 @@ sub login_handler {
 					$sth = $dbh->prepare(qq[SELECT `sms_notification` FROM meters WHERE FIND_IN_SET($quoted_normalized, `sms_notification`) > 0 LIMIT 1]);
 					$sth->execute;
 					$user_is_in_db = $sth->rows;
-	
+
 					# Check users table using FIND_IN_SET for comma-separated lists
 					$sth = $dbh->prepare(qq[SELECT `phone` FROM users WHERE FIND_IN_SET($quoted_normalized, `phone`) > 0 LIMIT 1]);
 					$sth->execute;
 					$user_is_in_db |= $sth->rows;
 				}
-	
+
 				if ($user_is_in_db) {
 					# Generate and send SMS code
 					my $sms_code = join('', map(int(Math::Random::Secure::rand(10)), 1..6));
@@ -217,7 +248,7 @@ sub login_handler {
 				if ($stay_logged_in) {
 					# Recreate persistent cookie (with expiration)
 					$cookie = CGI::Cookie->new(
-						-name	  => 'auth_token',
+						-name     => 'auth_token',
 						-value    => $passed_cookie_token,
 						-expires  => '+1y',
 						-httponly => 1,
@@ -233,7 +264,7 @@ sub login_handler {
 					);
 				}
 
-				$sth = $dbh->prepare(qq[SELECT `sms_code`, `orig_uri` FROM sms_auth WHERE `cookie_token` LIKE $quoted_passed_cookie_token AND `sms_code` LIKE $quoted_sms_code LIMIT 1]);
+				$sth = $dbh->prepare(qq[SELECT `sms_code`, `orig_uri`, `phone` FROM sms_auth WHERE `cookie_token` LIKE $quoted_passed_cookie_token AND `sms_code` LIKE $quoted_sms_code LIMIT 1]);
 				$sth->execute;
 				if ($d = $sth->fetchrow_hashref) {
 					# SMS code is valid
@@ -242,8 +273,17 @@ sub login_handler {
 					# Log admin login if applicable
 					log_admin_event($dbh, $r, 'login', $dbh->quote($passed_cookie_token));
 
+					my $redirect_url = $d->{orig_uri} || $default_path;
+					my $admin = Nabovarme::Admin->new();
+					unless ($admin->phone_is_admin($d->{phone})) {
+						my $serial = resolve_user_meter_serial($dbh, $d->{phone});
+						if (defined $serial && $serial =~ /^[A-Za-z0-9_-]+$/) {
+							$redirect_url = '/detail_acc.epl?serial=' . uri_escape($serial);
+						}
+					}
+
 					add_set_cookie_once($r, $cookie);
-					$r->err_headers_out->add('Location' => $d->{orig_uri});
+					$r->err_headers_out->add('Location' => $redirect_url);
 					return Apache2::Const::REDIRECT;
 				} else {
 					# Invalid code, reload SMS form
@@ -253,14 +293,14 @@ sub login_handler {
 				}
 			}
 			elsif ($d->{auth_state} =~ /sms_code_verified/i) {
-				# User is fully authenticated. 
+				# User is fully authenticated.
 				# CGI->new($r) is deliberately skipped here, leaving POST data intact for downsteam APIs.
 
 				# User is authenticated; possibly use session cookie
 				$sth = $dbh->prepare(qq[SELECT `session` FROM sms_auth WHERE `cookie_token` LIKE $quoted_passed_cookie_token LIMIT 1]);
 				$sth->execute;
 				$d = $sth->fetchrow_hashref;
-				
+
 				if ($d->{session}) {
 					# Session cookie (no expiration)
 					$cookie = CGI::Cookie->new(
@@ -272,9 +312,9 @@ sub login_handler {
 				} else {
 					# Persistent cookie (1 year expiration)
 					$cookie = CGI::Cookie->new(
-						-name    => 'auth_token',
-						-value   => $passed_cookie_token,
-						-expires => '+1y',
+						-name     => 'auth_token',
+						-value    => $passed_cookie_token,
+						-expires  => '+1y',
 						-httponly => 1,
 						-secure   => 0
 					);
@@ -282,7 +322,7 @@ sub login_handler {
 				# Update last used timestamp
 				$dbh->do(qq[UPDATE sms_auth SET unix_time = ] . time() . qq[ WHERE cookie_token = $quoted_passed_cookie_token]) or warn $!;
 				add_set_cookie_once($r, $cookie);
-				
+
 				# Check UserAdminAccess paths
 				if ($user_admin_access) {
 					my $needs_admin = 0;
@@ -323,7 +363,7 @@ sub login_handler {
 				my $quoted_orig_uri = $dbh->quote($r->uri . ($r->args ? ('?' . $r->args) : ''));
 				$dbh->do(qq[INSERT INTO sms_auth (cookie_token, auth_state, orig_uri, remote_host, user_agent, unix_time) VALUES ($quoted_cookie_token, 'new', $quoted_orig_uri, $quoted_remote_host, $quoted_user_agent, ] . time() . qq[)]) or warn $!;
 			}
-	
+
 			add_set_cookie_once($r, $cookie);
 			$r->err_headers_out->add('Location' => $login_path);
 			return Apache2::Const::REDIRECT;
@@ -337,7 +377,7 @@ sub login_handler {
 # Handles logout request: delete token and expire cookie
 sub logout_handler {
 	my $r = shift;
-	
+
 	my $logged_out_path = $r->dir_config('LoggedOutPath') || '/logged_out.html';
 
 	my ($dbh, $sth, $d);
@@ -355,13 +395,13 @@ sub logout_handler {
 			-httponly => 1,
 			-secure   => 0
 		);
-		
+
 		# Log admin logout if applicable
 		log_admin_event($dbh, $r, 'logout', $dbh->quote($passed_cookie_token));
 
 		my $quoted_cookie_token = $dbh->quote($passed_cookie_token);
 		$dbh->do(qq[DELETE FROM sms_auth WHERE cookie_token = $quoted_cookie_token]) or warn $!;
-		
+
 		add_set_cookie_once($r, $cookie);
 		$r->internal_redirect($logged_out_path);
 		return Apache2::Const::OK;
@@ -376,7 +416,7 @@ sub add_set_cookie_once {
 	my @cookies = $r->err_headers_out->get('Set-Cookie');
 	foreach my $c (@cookies) {
 		# Compare the cookie strings roughly (you can customize this)
-		if ($c eq$cookie->as_string) {
+		if ($c eq $cookie->as_string) {
 			return;  # Cookie already set
 		}
 	}

@@ -17,11 +17,34 @@ sub new {
 
 	my $self = {};
 	$self->{dbh} = Nabovarme::Db->my_connect || die $!;
-	
+
 	$self->{mqtt_rpc} = new Nabovarme::MQTT_RPC;
 	$self->{mqtt_rpc}->connect() || die $!;
 
 	return bless $self, $class;
+}
+
+sub phone_is_admin {
+	my ($self, $phone) = @_;
+	return 0 unless defined $phone && $phone ne '';
+
+	my $normalized = $phone;
+	my $phone_obj = Nabovarme::Number::Phone->new($phone);
+	if ($phone_obj && $phone_obj->is_valid) {
+		$normalized = $phone_obj->compact || $phone;
+	}
+
+	my $sth = $self->{dbh}->prepare(q[
+		SELECT 1
+		FROM users
+		WHERE (phone = ? OR FIND_IN_SET(?, phone) > 0)
+		  AND admin_group IS NOT NULL
+		  AND admin_group != ''
+		LIMIT 1
+	]);
+	$sth->execute($normalized, $normalized);
+
+	return $sth->fetchrow_array ? 1 : 0;
 }
 
 sub cookie_is_signed_in {
@@ -119,8 +142,8 @@ sub cookie_is_admin_for_serial {
 	$sth->execute;
 	if ($d = $sth->fetchrow_hashref) {
 		# user is admin
-		my $username		= $d->{username};
-		my $admin_group		= $d->{admin_group};
+		my $username    = $d->{username};
+		my $admin_group = $d->{admin_group};
 
 		my $quoted_serial = $self->{dbh}->quote($serial);
 
@@ -256,8 +279,6 @@ sub phones_by_group {
 
 	my @phones = sort keys %phones;
 
-#	warn "phones_by_group($group_id): phones = " . join(', ', @phones);
-
 	return @phones;
 }
 
@@ -292,8 +313,6 @@ sub groups_by_cookie {
 
 	my @groups = split /\s*,\s*/, $admin_group;
 
-#	warn "groups_by_cookie: groups = " . join(', ', @groups);
-
 	return @groups;
 }
 
@@ -301,22 +320,22 @@ sub add_payment {
 	my ($self, $serial, $type, $date, $info, $amount, $price) = @_;
 
 	# helper function to parse amount from user input
-	my $norm_amount	= normalize_amount($amount);
-	my $norm_price	= normalize_amount($price);
+	my $norm_amount = normalize_amount($amount);
+	my $norm_price  = normalize_amount($price);
 
 	my ($quoted_serial, $quoted_type, $quoted_unix_time, $quoted_info, $quoted_amount, $quoted_price);
-	$quoted_serial		= $self->{dbh}->quote($serial);
-	$quoted_type		= $self->{dbh}->quote($type);
-	$quoted_unix_time	= $self->{dbh}->quote($date);
-	$quoted_info		= $self->{dbh}->quote($info);
-	$quoted_amount		= $self->{dbh}->quote($norm_amount);
-	$quoted_price		= $self->{dbh}->quote($norm_price);
+	$quoted_serial    = $self->{dbh}->quote($serial);
+	$quoted_type      = $self->{dbh}->quote($type);
+	$quoted_unix_time = $self->{dbh}->quote($date);
+	$quoted_info      = $self->{dbh}->quote($info);
+	$quoted_amount    = $self->{dbh}->quote($norm_amount);
+	$quoted_price     = $self->{dbh}->quote($norm_price);
 
 	# quoted audit fields
-	my $quoted_user		= $self->{dbh}->quote($self->{username});
-	my $quoted_group	= $self->{dbh}->quote($self->{admin_group});
-	my $quoted_ip		= $self->{dbh}->quote($self->{remote_addr});
-	my $quoted_ua		= $self->{dbh}->quote($self->{user_agent});
+	my $quoted_user  = $self->{dbh}->quote($self->{username});
+	my $quoted_group = $self->{dbh}->quote($self->{admin_group});
+	my $quoted_ip    = $self->{dbh}->quote($self->{remote_addr});
+	my $quoted_ua    = $self->{dbh}->quote($self->{user_agent});
 
 	# start transaction
 	$self->{dbh}->{AutoCommit} = 0;
@@ -343,7 +362,8 @@ sub add_payment {
 		$self->{dbh}->commit;
 	};
 
-	if ($@) {$self->{dbh}->rollback;
+	if ($@) {
+		$self->{dbh}->rollback;
 		$self->{dbh}->{AutoCommit} = 1;
 		die "add_payment transaction failed: $@";
 	}
@@ -407,21 +427,23 @@ sub meter_change_valve_status {
 
 	warn "\n\tChanged valve status for serial: " . $serial . " to " . $status . "\n\n";
 
-	$self->{mqtt_rpc}->call({	serial => $serial,
-							function => $status,
-							param => '1',
-							stateful => 1,
-							callback => undef,
-							timeout => undef
-						});
+	$self->{mqtt_rpc}->call({
+		serial   => $serial,
+		function => $status,
+		param    => '1',
+		stateful => 1,
+		callback => undef,
+		timeout  => undef
+	});
 
-	$self->{mqtt_rpc}->call({	serial => $serial,
-							function => 'status',
-							param => '1',
-							stateful => 0,
-							callback => undef,
-							timeout => undef
-						});
+	$self->{mqtt_rpc}->call({
+		serial   => $serial,
+		function => 'status',
+		param    => '1',
+		stateful => 0,
+		callback => undef,
+		timeout  => undef
+	});
 }
 
 # helper function to parse amount from user input
