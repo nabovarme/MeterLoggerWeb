@@ -1,4 +1,4 @@
-#/bin/bash
+#!/bin/bash
 
 # Export relevant environment variables for cron jobs
 echo "export REDIS_HOST=${REDIS_HOST}" >> /etc/cron_env

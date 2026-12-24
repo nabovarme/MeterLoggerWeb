@@ -6,7 +6,7 @@ use utf8;
 use Apache2::RequestRec ();
 use Apache2::RequestIO ();
 use Apache2::Const -compile => qw(OK);
-use JSON ();
+use JSON qw(encode_json);
 use Redis ();
 
 sub handler {
@@ -26,25 +26,25 @@ sub handler {
 
 	my $batch_id = $params{batch_id};
 	if (!$batch_id) {
-		$r->print(JSON->new->utf8->encode({ success => 0, error => "Missing batch_id" }));
+		$r->print(JSON::encode_json({ success => 0, error => "Missing batch_id" }));
 		return Apache2::Const::OK;
 	}
 
 	my $redis;
 	eval { $redis = Redis->new(server => "$ENV{REDIS_HOST}:$ENV{REDIS_PORT}"); };
-	if ($@) {
-		$r->print(JSON->new->utf8->encode({ success => 0, error => "Redis connection failure" }));
+	if ($@ || !$redis) {
+		$r->print(JSON::encode_json({ success => 0, error => "Redis connection failure" }));
 		return Apache2::Const::OK;
 	}
 
 	# Check if the compilation batch is still processing in the Redis active queue list
 	my $is_active = 0;
-	my @active_batches = $redis->lrange("firmware_active_batches", 0, -1);
-	if (grep { $_ eq $batch_id } @active_batches) {
+	my @active_batches = eval { $redis->lrange("firmware_active_batches", 0, -1) };
+	if (!$@ && grep { $_ eq $batch_id } @active_batches) {
 		$is_active = 1;
 	}
 
-	$r->print(JSON->new->utf8->encode({
+	$r->print(JSON::encode_json({
 		success   => 1,
 		is_active => $is_active
 	}));

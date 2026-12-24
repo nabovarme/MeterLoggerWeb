@@ -129,9 +129,8 @@ foreach my $serial (@serials) {
 	}
 
 	$dbh->disconnect();
-	exit 0;
-	
 	$pm->finish;
+	exit 0;
 }
 
 $pm->wait_all_children;
