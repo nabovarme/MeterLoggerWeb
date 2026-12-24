@@ -1237,15 +1237,13 @@ sub push_send {
 		$title =~ s/\s+$//;
 	}
 
-	my $notifications_url = "/notifications.html";
+	my $url = "/notifications.html";
 	if ($is_active && $alarm_id) {
-		$notifications_url = "/notifications.html?alarm_id=" . $alarm_id;
+		$url = "/notifications.html?alarm_id=" . $alarm_id;
 		if (defined $snooze_key && $snooze_key ne '') {
-			$notifications_url .= "&key=" . URI::Escape::uri_escape($snooze_key);
+			$url .= "&key=" . URI::Escape::uri_escape($snooze_key);
 		}
 	}
-
-	my $url = $parsed{detail_url} || $notifications_url;
 
 	my %push_payload = (
 		alarm_id => $alarm_id,
@@ -1261,13 +1259,9 @@ sub push_send {
 		$push_payload{requireInteraction} = JSON::true;
 		$push_payload{vibrate} = [500, 250, 500, 250, 500];
 
-		my @actions = (
-			{ action => "view", title => "Notifications", url => $notifications_url }
-		);
-		if ($parsed{detail_url}) {
-			push @actions, { action => "detail", title => "Details", url => $parsed{detail_url} };
-		}
-		$push_payload{actions} = \@actions;
+		$push_payload{actions} = [
+			{ action => "view", title => "Notifications", url => $url }
+		];
 	} else {
 		$push_payload{vibrate} = [100, 50, 100];
 	}
