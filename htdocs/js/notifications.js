@@ -261,7 +261,12 @@ function createRow(item) {
 	const del = document.createElement('div');
 	del.className = 'delete-action';
 	del.textContent = 'Delete';
-	del.onclick = () => dismissItem(item.id, row, item.alarm_id);
+	del.dataset.armed = '0';
+	del.onclick = (e) => {
+		e.stopPropagation();
+		if (del.dataset.armed !== '1') return;
+		dismissItem(item.id, row, item.alarm_id);
+	};
 
 	const card = document.createElement('div');
 	const matchesKey = highlightKey && item.snooze_auth_key &&
@@ -425,10 +430,20 @@ function attachSwipe(row, card, onFullSwipe) {
 	let dragging = false;
 	let snapBackTimer = null;
 	let commitPending = false;
+	let lastWheelTime = 0;
+
+	const del = row.querySelector('.delete-action');
+
+	const setDrawerOpen = (open) => {
+		if (!del) return;
+		del.dataset.armed = open ? '1' : '0';
+		row.classList.toggle('swiping', open);
+	};
 
 	const commitDelete = () => {
 		if (commitPending) return;
 		commitPending = true;
+		setDrawerOpen(false);
 
 		let finished = false;
 		const done = () => {
@@ -463,12 +478,13 @@ function attachSwipe(row, card, onFullSwipe) {
 		const dx = e.touches[0].clientX - startX;
 		if (dx < 0) {
 			row.classList.add('swiping');
+			if (del) del.dataset.armed = '0';
 			currentX = Math.max(dx, -160);
 			card.style.transform = `translateX(${currentX}px)`;
 		} else {
 			currentX = 0;
 			card.style.transform = 'translateX(0)';
-			row.classList.remove('swiping');
+			setDrawerOpen(false);
 		}
 	}, { passive: true });
 
@@ -481,20 +497,20 @@ function attachSwipe(row, card, onFullSwipe) {
 			commitDelete();
 		} else if (currentX < -45) {
 			card.style.transition = 'transform 0.2s ease';
-			row.classList.add('swiping');
 			card.style.transform = 'translateX(-92px)';
+			setDrawerOpen(true);
 		} else {
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = 'translateX(0)';
 			snapBackTimer = setTimeout(() => {
-				row.classList.remove('swiping');
+				setDrawerOpen(false);
 				snapBackTimer = null;
 			}, 200);
 		}
 		currentX = 0;
 	});
 
-	// Trackpad / horizontal-wheel swipe (e.g. macOS & Windows precision touchpads)
+	// Trackpad / horizontal-wheel swipe (macOS Safari & precision touchpads)
 	let wheelOffset = 0;
 	let wheelSettleTimer = null;
 
@@ -502,21 +518,19 @@ function attachSwipe(row, card, onFullSwipe) {
 		wheelSettleTimer = null;
 		if (commitPending) return;
 
-		if (wheelOffset < -130) {
-			commitDelete();
-		} else if (wheelOffset < -45) {
+		if (wheelOffset < -45) {
+			// Snap open to reveal Delete; do NOT auto-delete on wheel momentum
 			wheelOffset = -92;
 			card.style.transition = 'transform 0.2s ease';
-			row.classList.add('swiping');
 			card.style.transform = 'translateX(-92px)';
+			setDrawerOpen(true);
 		} else {
 			wheelOffset = 0;
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = 'translateX(0)';
-			setTimeout(() => {
-				if (!commitPending && wheelOffset === 0) {
-					row.classList.remove('swiping');
-				}
+			snapBackTimer = setTimeout(() => {
+				setDrawerOpen(false);
+				snapBackTimer = null;
 			}, 200);
 		}
 	};
@@ -531,13 +545,14 @@ function attachSwipe(row, card, onFullSwipe) {
 
 		document.body.classList.add('swipe-enabled');
 		e.preventDefault();
+		lastWheelTime = Date.now();
 
 		if (wheelSettleTimer) {
 			clearTimeout(wheelSettleTimer);
 			wheelSettleTimer = null;
 		}
+		if (del) del.dataset.armed = '0';
 
-		// Scale line/page deltaModes so trackpad feel stays consistent
 		const multiplier = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 120 : 1);
 		const deltaX = e.deltaX * multiplier;
 
@@ -549,20 +564,19 @@ function attachSwipe(row, card, onFullSwipe) {
 			card.style.transform = `translateX(${wheelOffset}px)`;
 		} else {
 			card.style.transform = 'translateX(0)';
-			row.classList.remove('swiping');
+			setDrawerOpen(false);
 		}
 
-		// Wait until horizontal wheel/momentum events settle before committing
-		wheelSettleTimer = setTimeout(settleWheelSwipe, 220);
+		wheelSettleTimer = setTimeout(settleWheelSwipe, 260);
 	}, { passive: false });
 
-	if ('onwheelend' in row || 'onscrollend' in row) {
-		row.addEventListener('scrollend', () => {
-			if (wheelSettleTimer) {
-				clearTimeout(wheelSettleTimer);
-				settleWheelSwipe();
+	if (del) {
+		del.addEventListener('pointerdown', e => {
+			if (Date.now() - lastWheelTime < 300) {
+				del.dataset.armed = '0';
+				e.preventDefault();
 			}
-		}, { passive: true });
+		});
 	}
 }
 
