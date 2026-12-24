@@ -59,13 +59,6 @@
 			cursor: pointer;
 			color: var(--text);
 		}
-		.header-btn.refresh {
-			color: var(--accent);
-			border-color: var(--accent);
-		}
-		.header-btn.refresh:hover {
-			background: #eef5ff;
-		}
 		.header-btn.delete-all {
 			color: var(--danger);
 			border-color: var(--danger);
@@ -254,7 +247,6 @@
 			<h1>Notifications</h1>
 			<div class="header-actions">
 				<button id="delete-all-btn" class="header-btn delete-all" onclick="dismissAll()" disabled>Delete all</button>
-				<button class="header-btn refresh" onclick="loadNotifications()">Refresh</button>
 				<button id="close-btn" class="header-btn close" onclick="closeNotifications()" aria-label="Close" title="Close">&times;</button>
 			</div>
 		</header>
