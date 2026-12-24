@@ -95,6 +95,9 @@ function getLinkPillLabel(urlStr) {
 		if (parsed.pathname.includes('detail.epl')) {
 			return 'details';
 		}
+		if (parsed.pathname.includes('alarms_detail.epl')) {
+			return 'settings';
+		}
 		if (parsed.pathname.includes('snooze.html')) {
 			return 'snooze';
 		}
@@ -107,49 +110,70 @@ function getLinkPillLabel(urlStr) {
 	}
 }
 
+function normalizeDisplayText(text) {
+	return String(text || '').replace(/↵+/g, ' ');
+}
+
+function stripSnoozeLinks(text, hideSnoozeUrl) {
+	let str = String(text || '');
+	if (!hideSnoozeUrl) return str;
+
+	str = str.replace(/\bSnooze\s+https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*/gi, '');
+	str = str.replace(/https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*/gi, '');
+	return str;
+}
+
+function cleanEmptyParentheses(htmlOrText) {
+	let str = String(htmlOrText || '');
+
+	// Unwrap paired parentheses around detail pills so "(details)" renders cleanly as "details"
+	str = str.replace(/\(\s*(<a\s+class="notif-link-pill"[^>]*>details<\/a>)\s*\)/gi, '$1');
+
+	// Remove empty or whitespace-only parentheses (both plain and HTML-escaped)
+	str = str.replace(/\(\s*\)/g, '');
+	str = str.replace(/&#40;\s*&#41;|&lpar;\s*&rpar;/gi, '');
+
+	// Remove "Snooze" if left with empty parentheses
+	str = str.replace(/\bSnooze\s*\(\s*\)/gi, '');
+
+	// Clean up stray spaces before punctuation or multiple spaces
+	str = str.replace(/\s+([.,;:!?])/g, '$1');
+	str = str.replace(/\s{2,}/g, ' ');
+	return str.trim();
+}
+
 function formatMessageWithLinks(text, options = {}) {
 	const hideSnoozeUrl = options.hideSnoozeUrl !== false;
-	let str = String(text || '');
 
-	if (hideSnoozeUrl) {
-		// Remove "Snooze https://.../snooze.html?..." or standalone snooze.html URLs
-		str = str.replace(/\s*\bSnooze\s+https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*/gi, '');
-		str = str.replace(/\s*https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*/gi, '');
-	}
+	// Pass 1: normalize text, strip snooze URLs, and turn remaining safe URLs into pills
+	let str = normalizeDisplayText(text);
+	str = stripSnoozeLinks(str, hideSnoozeUrl);
 
-	// Match optional surrounding parentheses around a URL so "(https://.../detail.epl...)" becomes a clean pill
-	const urlRegex = /(\()?(https?:\/\/[^\s<>"']+|\/[A-Za-z0-9_./?=&%-]+)(\))?/g;
+	// Only match URLs preceded by start, whitespace, or '(' so units like "l/h" are never touched
+	const urlRegex = /(^|[\s(])(https?:\/\/[^\s<>"']+|\/[A-Za-z0-9_./?=&%-]+)/g;
 	let result = '';
 	let lastIndex = 0;
 	let match;
 
 	while ((match = urlRegex.exec(str)) !== null) {
-		const openParen = match[1] || '';
+		const prefix = match[1] || '';
 		let candidate = match[2];
-		let closeParen = match[3] || '';
 		let trailing = '';
 
-		const punctMatch = candidate.match(/([.,;:!?]+)$/);
+		const punctMatch = candidate.match(/([.,;:!?)]+)$/);
 		if (punctMatch) {
 			trailing = punctMatch[1];
 			candidate = candidate.slice(0, -trailing.length);
 		}
 
-		result += escapeHtml(str.slice(lastIndex, match.index));
+		result += escapeHtml(str.slice(lastIndex, match.index)) + escapeHtml(prefix);
 
 		if (isSafeNotificationUrl(candidate)) {
 			const href = escapeHtml(candidate);
 			const label = escapeHtml(getLinkPillLabel(candidate));
-			const isDetail = candidate.includes('detail.epl');
-			if (!isDetail) {
-				result += escapeHtml(openParen);
-			}
 			result += `<a class="notif-link-pill" href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-			if (!isDetail) {
-				result += escapeHtml(closeParen);
-			}
 		} else {
-			result += escapeHtml(openParen + candidate + closeParen);
+			result += escapeHtml(candidate);
 		}
 
 		result += escapeHtml(trailing);
@@ -157,7 +181,9 @@ function formatMessageWithLinks(text, options = {}) {
 	}
 
 	result += escapeHtml(str.slice(lastIndex));
-	return result.replace(/\s{2,}/g, ' ').trim();
+
+	// Pass 2: remove any empty parentheses or leftover spacing artifacts
+	return cleanEmptyParentheses(result);
 }
 
 async function loadNotifications() {
@@ -265,7 +291,7 @@ function createRow(item) {
 
 	card.innerHTML = `
 		<div class="card-top">
-			<div class="title">${escapeHtml(item.title || 'Notification')}</div>
+			<div class="title">${escapeHtml(normalizeDisplayText(item.title || 'Notification'))}</div>
 			<div class="card-meta">
 				<div class="time">${escapeHtml(item.time_str || '')}</div>
 				<button type="button" class="card-delete-btn" aria-label="Delete notification" title="Delete">&times;</button>
