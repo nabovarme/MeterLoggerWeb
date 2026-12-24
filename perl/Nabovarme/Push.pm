@@ -112,11 +112,26 @@ sub build_alarm_push_payload {
 	return \%payload;
 }
 
+# Sets or replaces a query parameter on relative or absolute URLs while preserving fragments.
+# Uses URI->query_form so duplicate keys (like an existing id=...) are collapsed and updated.
 sub _append_query_param {
 	my ($url, $key, $val) = @_;
 	return $url unless defined $url && $url ne '' && defined $key && defined $val;
-	my $sep = ($url =~ /\?/) ? '&' : '?';
-	return $url . $sep . uri_escape($key) . '=' . uri_escape($val);
+
+	my $uri = eval { URI->new($url) };
+	return $url unless $uri;
+
+	my @pairs = $uri->query_form;
+	my @filtered;
+	for (my $i = 0; $i < @pairs; $i += 2) {
+		my $k = $pairs[$i];
+		next if defined $k && $k eq $key;
+		push @filtered, $k, (defined $pairs[$i + 1] ? $pairs[$i + 1] : '');
+	}
+	push @filtered, $key, "$val";
+	$uri->query_form(\@filtered);
+
+	return $uri->as_string;
 }
 
 sub _normalize_notifications_url {
