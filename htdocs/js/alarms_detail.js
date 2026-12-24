@@ -7,6 +7,122 @@ function secToHHMM(sec) {
 	return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
 }
 
+function formatEpochLocal(epochSec, timeZone) {
+	const opts = {
+		day: '2-digit',
+		month: '2-digit',
+		year: 'numeric',
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: false
+	};
+	if (timeZone) {
+		try {
+			return new Intl.DateTimeFormat('da-DK', { ...opts, timeZone }).format(new Date(epochSec * 1000));
+		} catch (e) {
+			// Fallback to browser timezone if IANA name is invalid
+		}
+	}
+	return new Date(epochSec * 1000).toLocaleString('da-DK', opts);
+}
+
+function getNextActiveWindowStartEpoch(nowSec, fromSec, toSec, timeZone) {
+	if (fromSec === null || fromSec === undefined || fromSec === '' ||
+		toSec === null || toSec === undefined || toSec === '') {
+		return null;
+	}
+	const from = Number(fromSec);
+	const to = Number(toSec);
+	if (Number.isNaN(from) || Number.isNaN(to)) return null;
+
+	const tz = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+	const partsFormatter = new Intl.DateTimeFormat('en-CA', {
+		timeZone: tz,
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit',
+		hour: '2-digit',
+		minute: '2-digit',
+		second: '2-digit',
+		hour12: false
+	});
+
+	const getParts = (epoch) => {
+		const map = {};
+		for (const p of partsFormatter.formatToParts(new Date(epoch * 1000))) {
+			if (p.type !== 'literal') map[p.type] = Number(p.value);
+		}
+		return map;
+	};
+
+	const nowParts = getParts(nowSec);
+	const nowDaySec = nowParts.hour * 3600 + nowParts.minute * 60 + nowParts.second;
+
+	const isInWindow = (daySec) => (from <= to)
+		? (daySec >= from && daySec <= to)
+		: (daySec >= from || daySec <= to);
+
+	if (isInWindow(nowDaySec)) return nowSec;
+
+	const baseMinute = nowSec - (nowSec % 60);
+	for (let step = 1; step <= 1440; step++) {
+		const candidate = baseMinute + step * 60;
+		const p = getParts(candidate);
+		const daySec = p.hour * 3600 + p.minute * 60 + p.second;
+		if (isInWindow(daySec)) return candidate;
+	}
+	return null;
+}
+
+function computeNextAlarmText(a, nowSec = Math.floor(Date.now() / 1000)) {
+	if (!Number(a.enabled)) {
+		return 'Disabled';
+	}
+
+	const alarmState = Number(a.alarm_state) || 0;
+	const repeat = Number(a.repeat) || 0;
+	const snooze = Number(a.snooze) || 0;
+	const tz = a.timezone || 'Europe/Copenhagen';
+
+	if (alarmState === 0) {
+		const nextWin = getNextActiveWindowStartEpoch(nowSec, a.active_from_sec, a.active_to_sec, tz);
+		if (nextWin && nextWin > nowSec) {
+			return `Not active (window opens ${formatEpochLocal(nextWin, tz)})`;
+		}
+		return 'Not active (evaluated every 60s)';
+	}
+
+	if (repeat <= 0) {
+		return 'Active — no repeats configured';
+	}
+
+	const count = Number(a.alarm_count) || 0;
+	const initialNoBackoff = Number(a.initial_no_backoff) || 2;
+	const useBackoff = Boolean(Number(a.exp_backoff_enabled)) && repeat < 86400;
+
+	let interval = repeat;
+	if (useBackoff && count >= initialNoBackoff) {
+		interval = Math.min(86400, repeat * Math.pow(2, count - initialNoBackoff));
+	}
+
+	const lastNotif = Number(a.last_notification) || 0;
+	if (!lastNotif) {
+		return 'Due on next 60s poll';
+	}
+
+	const rawNext = lastNotif + interval + snooze;
+	let candidate = rawNext <= nowSec ? nowSec : Math.ceil(rawNext / 60) * 60;
+
+	const nextWin = getNextActiveWindowStartEpoch(candidate, a.active_from_sec, a.active_to_sec, tz);
+	let suffix = snooze > 0 ? ' (includes snooze)' : '';
+	if (nextWin && nextWin > candidate) {
+		candidate = nextWin;
+		suffix += ' (waits for active window)';
+	}
+
+	return `${formatEpochLocal(candidate, tz)}${suffix}`;
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
 	const params = new URLSearchParams(window.location.search);
 	const alarmId = params.get('id');
@@ -48,13 +164,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 			}
 
 			const a = data.alarm;
-			document.getElementById('alarmCard').style.display = 'block';
-
-			if (Number(a.condition_state) > 0 && Number(a.enabled) > 0) {
-				document.getElementById('alarmCard').className = 'alarm-state';
-			} else {
-				document.getElementById('alarmCard').className = '';
-			}
+			const card = document.getElementById('alarmCard');
+			card.style.display = 'block';
+			card.classList.toggle('alarm-state', Number(a.condition_state) > 0 && Number(a.enabled) > 0);
 
 			document.getElementById('headline').innerHTML = `<a href="detail.epl?serial=${a.serial}">${a.serial}</a> ${a.info || ''}`;
 			document.title = `Meterlogger alarm detail - ${a.info || ''} ${a.serial}`;
@@ -83,7 +195,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 			document.getElementById('smsEnabled').checked = Boolean(Number(a.sms_enabled ?? 1));
 			document.getElementById('pushEnabled').checked = Boolean(Number(a.push_enabled ?? 0));
-			
+
 			textarea.value = a.condition || '';
 			if (a.condition_error) {
 				textarea.classList.add('label-red-border');
@@ -94,8 +206,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 			document.getElementById('activeFrom').value = secToHHMM(a.active_from_sec);
 			document.getElementById('activeTo').value = secToHHMM(a.active_to_sec);
 			document.getElementById('timezone').value = a.timezone || 'Europe/Copenhagen';
-			
+
 			document.getElementById('repeat').value = a.repeat || 0;
+			const nextAlarmHint = document.getElementById('nextAlarmHint');
+			if (nextAlarmHint) {
+				nextAlarmHint.textContent = `(next alarm: ${computeNextAlarmText(a)})`;
+				nextAlarmHint.style.display = 'block';
+			}
+
 			document.getElementById('defaultSnooze').value = a.default_snooze || 1800;
 			document.getElementById('upMessage').value = a.up_message || '';
 			document.getElementById('downMessage').value = a.down_message || '';

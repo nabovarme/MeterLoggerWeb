@@ -29,50 +29,77 @@
 		font-family: Verdana, Geneva, sans-serif;
 		font-size: 90%;
 	}
-	
+
 	/* Label styling */
 	label {
 		display: block;
-		margin-top: 12px;
+		margin-top: 16px;
+		margin-bottom: 6px;
 		font-weight: bold;
 	}
 
 	.label-red-border {
 		border: 2px solid red;
 	}
-	
+
 	.label-hint {
 		font-weight: normal;
 		font-size: 70%;
 		color: #666;
 		margin-left: 8px;
+		margin-top: 6px;
 	}
-	
+
+	input[type="text"],
+	input[type="time"],
+	textarea {
+		box-sizing: border-box;
+		border: 1px solid #c5ccd4;
+		border-radius: 5px;
+		background-color: #fff;
+		padding: 8px 10px;
+	}
+
+	input[type="text"] {
+		width: 100%;
+	}
+
 	textarea {
 		width: 100%;
 		min-height: 4em;
 		font-family: Verdana, Geneva, sans-serif;
 		font-size: 90%;
 	}
-	
+
 	.container {
 		max-width: 600px;
 		margin: 1em auto;
+		padding: 0 12px;
 	}
 
 	.default-headline {
 		font-family: Verdana, Geneva, sans-serif;
 		font-weight: bold;
 		font-size: 120%;
+		margin-bottom: 8px;
 	}
-	
-	.alarm-state {
-		background-color: #ffdddd;
-		padding: 1em;
-		border-radius: 6px;
+
+	#alarmCard {
+		background-color: #fafafa;
+		border: 1px solid #d0d7de;
+		border-radius: 8px;
+		padding: 16px 18px;
 		margin-bottom: 1em;
 	}
-	
+
+	#alarmCard.alarm-state {
+		background-color: #ffdddd;
+		border: 1px solid #e08a8a;
+		border-radius: 8px;
+		padding: 16px 18px;
+		margin-bottom: 1em;
+	}
+
 	#condition-popup {
 		position: absolute;
 		display: none;
@@ -81,11 +108,11 @@
 		border-radius: 6px;
 		box-shadow: 0 4px 12px rgba(0,0,0,0.1);
 		z-index: 1000;
-		font-family: Verdana, sans-serif;
+		font-family: Verdana, Geneva, sans-serif;
 		font-size: 13px;
 		max-width: 320px;
 	}
-	
+
 	.popup-item {
 		padding: 8px 12px;
 		cursor: pointer;
@@ -97,22 +124,23 @@
 	.popup-item:hover {
 		background: #f5f5f5;
 	}
-	
+
 	.popup-label {
 		font-weight: bold;
 	}
 
 	.channels-group {
-		margin-top: 10px;
+		margin-top: 8px;
+		margin-bottom: 4px;
 		display: flex;
-		gap: 16px;
+		gap: 18px;
 		align-items: center;
 	}
 	.channels-group label {
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
-		margin-top: 0;
+		gap: 6px;
+		margin: 0;
 		font-weight: normal;
 	}
 
@@ -131,7 +159,7 @@
 		cursor: help;
 		max-width: 100%;
 	}
-	
+
 	.tooltiptext {
 		visibility: hidden;
 		opacity: 0;
@@ -155,7 +183,7 @@
 		left: 50%;
 		transform: translateX(-50%);
 	}
-	
+
 	.tooltip:hover .tooltiptext,
 	.tooltip .tooltiptext:hover {
 		visibility: visible;
@@ -171,7 +199,7 @@
 
 	<div id="alarmCard" style="display:none;">
 		<div id="headline" class="default-headline"></div>
-		
+
 		<form id="alarmForm">
 			<input type="hidden" name="id" id="alarmId">
 
@@ -182,7 +210,7 @@
 			</label>
 
 			<div id="autoSection" style="display:none;">
-				<label style="margin-top:8px;">
+				<label style="margin-top:10px;">
 					<input type="checkbox" name="ignore_auto_update" id="ignoreAutoUpdate">
 					Manual override
 				</label>
@@ -214,22 +242,22 @@
 						<h2>Alarm Variables Cheat Sheet</h2>
 						<div>
 							<strong>Meter Readings</strong><br>
-							<span title="Seconds since the meter last reported data">$offline</span>, 
-							<span title="Total volume usage in the past 24 hours">$volume_day</span>, 
-							<span title="Total energy usage in the past 24 hours">$energy_day</span>, 
-							<span title="Median of last 5 flow readings (liters/hour)">$flow</span>, 
-							<span title="Median of last 5 volume readings">$volume</span>, 
-							<span title="Median of last 5 energy readings">$energy</span>, 
-							<span title="Median of last 5 temperature difference readings">$temp_diff</span>, 
-							<span title="Current valve status: 'open', 'closed', etc.">$valve_status</span>, 
+							<span title="Seconds since the meter last reported data">$offline</span>,
+							<span title="Total volume usage in the past 24 hours">$volume_day</span>,
+							<span title="Total energy usage in the past 24 hours">$energy_day</span>,
+							<span title="Median of last 5 flow readings (liters/hour)">$flow</span>,
+							<span title="Median of last 5 volume readings">$volume</span>,
+							<span title="Median of last 5 energy readings">$energy</span>,
+							<span title="Median of last 5 temperature difference readings">$temp_diff</span>,
+							<span title="Current valve status: 'open', 'closed', etc.">$valve_status</span>,
 							<span title="1 if the valve is installed, 0 if not">$valve_installed</span>
 						</div>
 
 						<div>
 							<strong>Alarm-Specific Data</strong><br>
-							<span title="Meter serial number">$serial</span>, 
-							<span title="Alarm ID in the system">$id</span>, 
-							<span title="Default snooze time (seconds)">$default_snooze</span>, 
+							<span title="Meter serial number">$serial</span>,
+							<span title="Alarm ID in the system">$id</span>,
+							<span title="Default snooze time (seconds)">$default_snooze</span>,
 							<span title="Unique key used for snoozing the alarm">$snooze_auth_key</span>
 						</div>
 
@@ -274,6 +302,7 @@
 
 			<label>Repeating</label>
 			<textarea name="repeat" id="repeat"></textarea>
+			<div class="label-hint" id="nextAlarmHint" style="display:none;"></div>
 
 			<div id="snoozedWrapper" style="display:none;">
 				<label>Snoozed</label>
