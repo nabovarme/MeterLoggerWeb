@@ -21,6 +21,15 @@ self.addEventListener('push', function(event) {
 	}
 
 	const tag = payload.tag || 'meter-alarm-default';
+	let alarmId = payload.alarm_id !== undefined && payload.alarm_id !== null ? String(payload.alarm_id) : '';
+	if (!alarmId && payload.url) {
+		try {
+			const parsedUrl = new URL(payload.url, self.location.origin);
+			alarmId = parsedUrl.searchParams.get('alarm_id') || '';
+		} catch (e) {
+			// Ignore malformed URLs
+		}
+	}
 
 	const options = {
 		body: payload.body || 'New alert from MeterLogger',
@@ -34,7 +43,7 @@ self.addEventListener('push', function(event) {
 		vibrate: payload.vibrate || [100, 50, 100],
 		data: {
 			url: payload.url || '/',
-			alarm_id: payload.alarm_id || '',
+			alarm_id: alarmId,
 			actionUrls: {}
 		}
 	};
@@ -57,21 +66,29 @@ self.addEventListener('push', function(event) {
 	// to prevent the worker from crashing if Safari blocks it.
 	event.waitUntil(
 		self.registration.showNotification(payload.title || 'MeterLogger', options)
-		.catch(err => console.error('Failed to show notification:', err))
+			.catch(err => console.error('Failed to show notification:', err))
 	);
 });
+
+function postOverlayMessage(client, key, alarmId) {
+	return Promise.resolve(
+		client.postMessage({
+			type: 'OPEN_NOTIFICATIONS_OVERLAY',
+			key: key,
+			alarm_id: alarmId
+		})
+	);
+}
 
 self.addEventListener('notificationclick', function(event) {
 	event.notification.close();
 
-	// Default to the main notification URL
-	let targetUrl = event.notification.data ? event.notification.data.url : '/';
+	const notifData = event.notification.data || {};
+	let targetUrl = notifData.url || '/';
 
 	// If the user clicked a specific action button, override the targetUrl
-	if (event.action && event.notification.data && event.notification.data.actionUrls) {
-		if (event.notification.data.actionUrls[event.action]) {
-			targetUrl = event.notification.data.actionUrls[event.action];
-		}
+	if (event.action && notifData.actionUrls && notifData.actionUrls[event.action]) {
+		targetUrl = notifData.actionUrls[event.action];
 	}
 
 	event.waitUntil(
@@ -85,7 +102,7 @@ self.addEventListener('notificationclick', function(event) {
 				const key = targetUrlObj.searchParams.get('key') || '';
 				const alarmId =
 					targetUrlObj.searchParams.get('alarm_id') ||
-					(event.notification.data ? String(event.notification.data.alarm_id || '') : '');
+					(notifData.alarm_id ? String(notifData.alarm_id) : '');
 
 				// 1. If the web app is already open, focus it and open the overlay via postMessage
 				for (let i = 0; i < clientList.length; i++) {
@@ -98,11 +115,13 @@ self.addEventListener('notificationclick', function(event) {
 							'focus' in client
 						) {
 							return client.focus().then(function(focusedClient) {
-								(focusedClient || client).postMessage({
-									type: 'OPEN_NOTIFICATIONS_OVERLAY',
-									key: key,
-									alarm_id: alarmId
+								const activeClient = focusedClient || client;
+								return postOverlayMessage(activeClient, key, alarmId).then(function() {
+									return activeClient;
 								});
+							}).catch(function(err) {
+								console.warn('Could not focus/post overlay message:', err);
+								return postOverlayMessage(client, key, alarmId);
 							});
 						}
 					} catch (e) {
@@ -119,6 +138,7 @@ self.addEventListener('notificationclick', function(event) {
 				if (clients.openWindow) {
 					return clients.openWindow(fallbackUrl.href);
 				}
+				return Promise.resolve();
 			}
 
 			// Default behavior for action buttons (View Meter / Snooze) and other URLs
@@ -146,6 +166,7 @@ self.addEventListener('notificationclick', function(event) {
 			if (clients.openWindow) {
 				return clients.openWindow(targetFullUrl);
 			}
+			return Promise.resolve();
 		})
 	);
 });

@@ -34,7 +34,15 @@ sub send_notification_to_phone {
 	}
 
 	my %payload_data = %$payload_args;
-	my $alarm_id = delete $payload_data{alarm_id};
+	my $alarm_id = $payload_data{alarm_id};
+	my $urgency  = delete $payload_data{urgency} || 'high';
+
+	# Keep alarm_id in payload_data so the Service Worker receives it in options.data
+	if (defined $alarm_id && $alarm_id ne '') {
+		$payload_data{alarm_id} = "$alarm_id";
+	} else {
+		delete $payload_data{alarm_id};
+	}
 
 	# Provide safe defaults for minimum required fields
 	$payload_data{title} ||= 'Notification';
@@ -53,6 +61,17 @@ sub send_notification_to_phone {
 
 	unless ($vapid_public && $vapid_private) {
 		warn "[Nabovarme::Push Error] VAPID keys not configured in environment\n";
+		return 0;
+	}
+
+	my $pk = eval {
+		my $ecc = Crypt::PK::ECC->new();
+		$ecc->import_key_raw(decode_base64url($vapid_private), 'secp256r1');
+		$ecc;
+	};
+
+	unless ($pk) {
+		warn "[Nabovarme::Push Error] Invalid VAPID private key encoding: $@\n";
 		return 0;
 	}
 
@@ -82,17 +101,6 @@ sub send_notification_to_phone {
 			exp => time() + 86400,
 		};
 
-		my $pk = eval {
-			my $ecc = Crypt::PK::ECC->new();
-			$ecc->import_key_raw(decode_base64url($vapid_private), 'secp256r1');
-			$ecc;
-		};
-
-		unless ($pk) {
-			warn "[Nabovarme::Push Error] Invalid VAPID private key encoding\n";
-			next;
-		}
-
 		my $jwt = eval {
 			encode_jwt(
 				payload => $claims,
@@ -120,6 +128,7 @@ sub send_notification_to_phone {
 		my $req = HTTP::Request->new('POST', $endpoint);
 		$req->header('Authorization'    => 'vapid t=' . $jwt . ', k=' . $vapid_public);
 		$req->header('TTL'              => '86400');
+		$req->header('Urgency'          => $urgency);
 		$req->header('Content-Encoding' => 'aes128gcm');
 		$req->header('Content-Type'     => 'application/octet-stream');
 		$req->content($encrypted_body);
