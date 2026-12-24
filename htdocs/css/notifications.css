@@ -330,9 +330,12 @@ body.swipe-enabled .card-delete-btn {
 
 /* Inline custom snooze slider */
 .snooze-panel {
+	position: relative;
+	z-index: 3;
 	margin-top: 12px;
 	padding-top: 10px;
 	border-top: 1px solid #eeeeee;
+	touch-action: pan-y;
 }
 
 .snooze-panel.default-state .snooze-slider {
@@ -363,6 +366,8 @@ body.swipe-enabled .card-delete-btn {
 	flex: 1;
 	margin: 0;
 	accent-color: var(--accent);
+	touch-action: none;
+	cursor: pointer;
 }
 
 .status {

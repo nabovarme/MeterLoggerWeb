@@ -472,12 +472,50 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	let dragging = false;
 	let snapBackTimer = null;
 	let commitPending = false;
+	let sliderDragging = false;
+	let sliderCooldownUntil = 0;
 
 	const setDrawerState = (dir) => {
 		row.classList.toggle('swiping', dir !== 'none');
 		row.classList.toggle('swipe-left', dir === 'left');
 		row.classList.toggle('swipe-right', dir === 'right');
 	};
+
+	const resetDrawer = () => {
+		if (snapBackTimer) {
+			clearTimeout(snapBackTimer);
+			snapBackTimer = null;
+		}
+		card.style.transition = 'transform 0.15s ease';
+		card.style.transform = 'translateX(0)';
+		setDrawerState('none');
+	};
+
+	const isInteractiveTarget = (target) =>
+		Boolean(target && target.closest('.snooze-panel, .snooze-slider, input[type="range"], button, a'));
+
+	const markSliderStart = () => {
+		sliderDragging = true;
+		dragging = false;
+		currentX = 0;
+		resetDrawer();
+	};
+
+	const markSliderRelease = () => {
+		sliderDragging = false;
+		sliderCooldownUntil = Date.now() + 250;
+	};
+
+	const slider = card.querySelector('.snooze-slider');
+	if (slider) {
+		slider.addEventListener('pointerdown', markSliderStart, { passive: true });
+		slider.addEventListener('pointerup', markSliderRelease, { passive: true });
+		slider.addEventListener('pointercancel', markSliderRelease, { passive: true });
+		slider.addEventListener('touchstart', markSliderStart, { passive: true });
+		slider.addEventListener('touchend', markSliderRelease, { passive: true });
+		slider.addEventListener('touchcancel', markSliderRelease, { passive: true });
+		slider.addEventListener('change', markSliderRelease, { passive: true });
+	}
 
 	const commitDelete = () => {
 		if (commitPending) return;
@@ -500,8 +538,8 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	};
 
 	card.addEventListener('touchstart', e => {
-		if (commitPending) return;
-		if (e.target.closest('input[type="range"], button, a')) return;
+		if (commitPending || sliderDragging || Date.now() < sliderCooldownUntil) return;
+		if (isInteractiveTarget(e.target)) return;
 		if (snapBackTimer) {
 			clearTimeout(snapBackTimer);
 			snapBackTimer = null;
@@ -513,7 +551,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	}, { passive: true });
 
 	card.addEventListener('touchmove', e => {
-		if (!dragging || commitPending) return;
+		if (!dragging || commitPending || sliderDragging) return;
 		const dx = e.touches[0].clientX - startX;
 		if (dx < 0) {
 			currentX = Math.max(dx, -160);
@@ -533,7 +571,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	card.addEventListener('touchend', () => {
 		if (!dragging) return;
 		dragging = false;
-		if (commitPending) return;
+		if (commitPending || sliderDragging) return;
 
 		if (currentX < -130) {
 			commitDelete();
@@ -562,7 +600,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 
 	const settleWheelSwipe = () => {
 		wheelSettleTimer = null;
-		if (commitPending) return;
+		if (commitPending || sliderDragging) return;
 
 		if (wheelOffset < -45) {
 			wheelOffset = -drawerWidth;
@@ -586,8 +624,8 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	};
 
 	row.addEventListener('wheel', e => {
-		if (commitPending) return;
-		if (e.target.closest('input[type="range"], button, a')) return;
+		if (commitPending || sliderDragging || Date.now() < sliderCooldownUntil) return;
+		if (isInteractiveTarget(e.target)) return;
 
 		const absX = Math.abs(e.deltaX);
 		const absY = Math.abs(e.deltaY);
