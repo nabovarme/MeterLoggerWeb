@@ -16,6 +16,10 @@
 			--danger-hover: #b02a37;
 			--success: #28a745;
 			--border: #dddddd;
+			--banner-bg: #fef7e0;
+			--banner-border: #f3d27a;
+			--banner-bar: #f5b942;
+			--banner-text: #3f2d06;
 		}
 		* {
 			box-sizing: border-box;
@@ -75,6 +79,82 @@
 			opacity: 0.45;
 			cursor: not-allowed;
 		}
+
+		/* Animated deleted-alarm notice banner */
+		.deleted-notice {
+			position: relative;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			padding: 12px 14px;
+			margin-bottom: 14px;
+			border-radius: 8px;
+			background: var(--banner-bg);
+			border: 1px solid var(--banner-border);
+			color: var(--banner-text);
+			font-size: 14px;
+			font-weight: 500;
+			overflow: hidden;
+			max-height: 120px;
+			opacity: 1;
+			transform: translateY(0);
+			transition:
+				opacity 260ms ease,
+				transform 260ms ease,
+				max-height 320ms ease,
+				margin-bottom 320ms ease,
+				padding 320ms ease;
+		}
+		.deleted-notice.is-leaving {
+			opacity: 0;
+			transform: translateY(-6px);
+			max-height: 0;
+			margin-bottom: 0;
+			padding-top: 0;
+			padding-bottom: 0;
+			border-width: 0;
+			pointer-events: none;
+		}
+		.deleted-notice.hidden {
+			display: none;
+		}
+		.deleted-notice-main {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+		}
+		.deleted-notice-close {
+			background: none;
+			border: 0;
+			color: inherit;
+			font-size: 18px;
+			line-height: 1;
+			padding: 2px 4px;
+			cursor: pointer;
+			border-radius: 4px;
+		}
+		.deleted-notice-progress {
+			position: absolute;
+			left: 0;
+			bottom: 0;
+			height: 3px;
+			width: 100%;
+			background: var(--banner-bar);
+			transform-origin: left center;
+			transform: scaleX(1);
+		}
+		.deleted-notice.is-animating .deleted-notice-progress {
+			transition: transform var(--notice-duration, 3800ms) linear;
+			transform: scaleX(0);
+		}
+		@media (prefers-reduced-motion: reduce) {
+			.deleted-notice,
+			.deleted-notice.is-animating .deleted-notice-progress {
+				transition: none;
+			}
+		}
+
 		.list {
 			display: flex;
 			flex-direction: column;
@@ -259,6 +339,15 @@
 				<button id="close-btn" class="header-btn close" onclick="closeNotifications()" aria-label="Close" title="Close">&times;</button>
 			</div>
 		</header>
+
+		<div id="deleted-alarm-notice" class="deleted-notice hidden" role="status" aria-live="polite">
+			<div class="deleted-notice-main">
+				<span aria-hidden="true">&#9888;</span>
+				<span id="deleted-alarm-text">That alarm was already deleted</span>
+			</div>
+			<button id="deleted-alarm-close" class="deleted-notice-close" type="button" aria-label="Dismiss notice">&times;</button>
+			<div class="deleted-notice-progress"></div>
+		</div>
 
 		<div id="list" class="list"></div>
 	</div>

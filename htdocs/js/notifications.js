@@ -3,6 +3,7 @@ const highlightKey = params.get('key') || '';
 const highlightAlarmId = params.get('alarm_id') || '';
 const isEmbedded = params.get('embed') === '1';
 const MAX_SNOOZE_SEC = 31536000; // 1 year
+const NOTICE_MS = 3800;
 
 function closeNotifications() {
 	if (isEmbedded && window.parent !== window) {
@@ -12,6 +13,55 @@ function closeNotifications() {
 	} else {
 		window.location.href = '/index.html';
 	}
+}
+
+function clearDeepLinkParams() {
+	const url = new URL(window.location.href);
+	if (url.searchParams.has('alarm_id') || url.searchParams.has('key')) {
+		url.searchParams.delete('alarm_id');
+		url.searchParams.delete('key');
+		window.history.replaceState({}, '', url.pathname + (url.search || '') + url.hash);
+	}
+}
+
+function dismissDeletedAlarmNotice() {
+	const el = document.getElementById('deleted-alarm-notice');
+	if (!el || el.classList.contains('hidden') || el.classList.contains('is-leaving')) return;
+	window.clearTimeout(el._timer);
+	el.classList.remove('is-animating');
+	el.classList.add('is-leaving');
+	let done = false;
+	const onDone = () => {
+		if (done) return;
+		done = true;
+		window.clearTimeout(fallbackTimer);
+		el.classList.add('hidden');
+		el.classList.remove('is-leaving');
+	};
+	const fallbackTimer = window.setTimeout(onDone, 450);
+	el.addEventListener('transitionend', onDone, { once: true });
+}
+
+function showDeletedAlarmNotice(message = 'That alarm was already deleted') {
+	const el = document.getElementById('deleted-alarm-notice');
+	const textEl = document.getElementById('deleted-alarm-text');
+	const bar = el ? el.querySelector('.deleted-notice-progress') : null;
+	if (!el || !textEl) return;
+
+	textEl.textContent = message;
+	el.style.setProperty('--notice-duration', `${NOTICE_MS}ms`);
+	el.classList.remove('hidden', 'is-leaving', 'is-animating');
+	if (bar) {
+		bar.style.transition = 'none';
+		bar.style.transform = 'scaleX(1)';
+		void bar.offsetWidth;
+		bar.style.transition = '';
+	}
+	void el.offsetWidth;
+	el.classList.add('is-animating');
+
+	window.clearTimeout(el._timer);
+	el._timer = window.setTimeout(dismissDeletedAlarmNotice, NOTICE_MS);
 }
 
 function humanDuration(seconds) {
@@ -137,7 +187,10 @@ function formatMessageWithLinks(text, options = {}) {
 async function loadNotifications() {
 	const list = document.getElementById('list');
 	try {
-		const res = await fetch('/api/notifications', { credentials: 'include' });
+		const apiUrl = highlightAlarmId
+			? `/api/notifications?alarm_id=${encodeURIComponent(highlightAlarmId)}`
+			: '/api/notifications';
+		const res = await fetch(apiUrl, { credentials: 'include', cache: 'no-store' });
 		if (res.status === 403) {
 			list.innerHTML = '<div class="empty">You are not logged in.</div>';
 			updateDeleteAllState();
@@ -163,18 +216,22 @@ async function loadNotifications() {
 		if (!items.length) {
 			list.innerHTML = '<div class="empty">No new notifications</div>';
 			updateDeleteAllState();
-			return;
+		} else {
+			list.innerHTML = '';
+			items.forEach(item => list.appendChild(createRow(item)));
+
+			const highlightedCard = list.querySelector('.card.highlight');
+			if (highlightedCard) {
+				highlightedCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			}
+
+			updateDeleteAllState();
 		}
 
-		list.innerHTML = '';
-		items.forEach(item => list.appendChild(createRow(item)));
-
-		const highlightedCard = list.querySelector('.card.highlight');
-		if (highlightedCard) {
-			highlightedCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+		if (highlightAlarmId && data.alarm_not_found) {
+			showDeletedAlarmNotice('That alarm was already deleted');
+			clearDeepLinkParams();
 		}
-
-		updateDeleteAllState();
 	} catch (err) {
 		list.innerHTML = '<div class="empty">Failed to load notifications.</div>';
 		updateDeleteAllState();
@@ -411,6 +468,11 @@ function escapeHtml(str) {
 		'"': '&quot;',
 		"'": '&#39;'
 	}[s]));
+}
+
+const noticeCloseBtn = document.getElementById('deleted-alarm-close');
+if (noticeCloseBtn) {
+	noticeCloseBtn.addEventListener('click', dismissDeletedAlarmNotice);
 }
 
 loadNotifications();

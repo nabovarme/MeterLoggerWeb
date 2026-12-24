@@ -32,6 +32,11 @@ sub handler {
 
 	# GET: Fetch latest non-dismissed 'down' and latest 'up' notification per meter (serial)
 	if ($r->method eq 'GET') {
+		my %query_args = map { split '=', $_, 2 } split '&', ($r->args // '');
+		my $requested_alarm_id = (defined $query_args{alarm_id} && $query_args{alarm_id} =~ /^\d+$/)
+			? int($query_args{alarm_id})
+			: undef;
+
 		my $sth = $dbh->prepare(q[
 			SELECT
 				pm.id,
@@ -61,13 +66,22 @@ sub handler {
 		my @items;
 		my %seen_meter_buckets;
 		my %detail_url_cache;
+		my %orphan_alarm_ids;
+		my $requested_alarm_found = 0;
 
 		while (my $row = $sth->fetchrow_hashref) {
 			my $is_up = 0;
 
 			if (defined $row->{alarm_id}) {
-				# Hide if alarm row was deleted
-				next unless defined $row->{joined_alarm_id};
+				# Hide if alarm row was deleted and track orphan alarm IDs
+				unless (defined $row->{joined_alarm_id}) {
+					$orphan_alarm_ids{ int($row->{alarm_id}) } = 1;
+					next;
+				}
+
+				if (defined $requested_alarm_id && int($row->{alarm_id}) == $requested_alarm_id) {
+					$requested_alarm_found = 1;
+				}
 
 				my $meter_key = defined $row->{serial} && length $row->{serial}
 					? $row->{serial}
@@ -127,7 +141,24 @@ sub handler {
 			push @items, $row;
 		}
 
-		$r->print(encode_json({ success => 1, notifications => \@items }));
+		my $alarm_not_found = 0;
+		if (defined $requested_alarm_id && !$requested_alarm_found) {
+			$alarm_not_found = 1;
+
+			# Scoped cleanup: only auto-dismiss orphan rows for the requested alarm_id
+			if (exists $orphan_alarm_ids{$requested_alarm_id}) {
+				$dbh->do(
+					q[UPDATE push_messages SET dismissed = 1 WHERE phone = ? AND dismissed = 0 AND alarm_id = ?],
+					undef, $phone, $requested_alarm_id
+				);
+			}
+		}
+
+		$r->print(encode_json({
+			success         => 1,
+			notifications   => \@items,
+			alarm_not_found => $alarm_not_found ? JSON::true : JSON::false,
+		}));
 		return Apache2::Const::OK;
 	}
 
