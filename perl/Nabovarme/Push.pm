@@ -4,7 +4,7 @@ use strict;
 use warnings;
 use utf8;
 use LWP::UserAgent;
-use JSON qw(encode_json false true);
+use JSON qw(encode_json);
 use MIME::Base64 qw(encode_base64url decode_base64url);
 use Crypt::JWT qw(encode_jwt);
 use Crypt::PK::ECC;
@@ -96,7 +96,7 @@ sub build_alarm_push_payload {
 		body     => $parsed{body},
 		url      => $url,
 		tag      => $args{tag} || ($serial ? "meter-$serial" : 'meter-alarm-default'),
-		renotify => $args{renotify} // ($is_up ? false : true),
+		renotify => $args{renotify} // ($is_up ? JSON::false : JSON::true),
 		urgency  => $args{urgency}  || ($is_up ? 'normal' : 'high'),
 	);
 
