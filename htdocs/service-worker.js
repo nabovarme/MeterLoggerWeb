@@ -147,9 +147,12 @@ self.addEventListener('notificationclick', function(event) {
 
 				try {
 					const clientUrlObj = new URL(client.url);
-					// Focus the existing tab if it's already open to the exact intended path,
-					// and update query/search parameters when needed.
-					if (clientUrlObj.pathname === targetPath && 'focus' in client) {
+					// Only reuse same-origin tabs matching the intended path
+					if (
+						clientUrlObj.origin === self.location.origin &&
+						clientUrlObj.pathname === targetPath &&
+						'focus' in client
+					) {
 						if (client.url !== targetFullUrl && 'navigate' in client) {
 							return client.navigate(targetFullUrl).then(function(navClient) {
 								return (navClient || client).focus();

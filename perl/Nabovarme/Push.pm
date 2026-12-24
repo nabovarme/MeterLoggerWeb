@@ -16,6 +16,16 @@ use URI;
 use Nabovarme::Db;
 use Nabovarme::Number::Phone;
 
+my %VALID_URGENCY = map { $_ => 1 } qw(very-low low normal high);
+
+sub normalize_urgency {
+	my ($raw) = @_;
+	return 'high' unless defined $raw;
+	my $val = lc($raw);
+	$val =~ s/^\s+|\s+$//g;
+	return $VALID_URGENCY{$val} ? $val : 'high';
+}
+
 # send_notification_to_phone
 sub send_notification_to_phone {
 	my ($class, $phone, $payload_args) = @_;
@@ -35,7 +45,7 @@ sub send_notification_to_phone {
 
 	my %payload_data = %$payload_args;
 	my $alarm_id = $payload_data{alarm_id};
-	my $urgency  = delete $payload_data{urgency} || 'high';
+	my $urgency  = normalize_urgency(delete $payload_data{urgency});
 
 	# Keep alarm_id in payload_data so the Service Worker receives it in options.data
 	if (defined $alarm_id && $alarm_id ne '') {
@@ -90,9 +100,17 @@ sub send_notification_to_phone {
 	my $sent_count = 0;
 
 	while (my $row = $sth->fetchrow_hashref) {
-		my $endpoint = $row->{endpoint};
+		my $endpoint = $row->{endpoint} || '';
 		my $uri = URI->new($endpoint);
-		my $origin = $uri->scheme . '://' . $uri->host;
+		my $scheme = $uri->scheme;
+		my $host   = $uri->host;
+
+		unless ($scheme && $host) {
+			warn sprintf("[Nabovarme::Push Error] Invalid endpoint URI for subscription ID %s\n", $row->{id});
+			next;
+		}
+
+		my $origin = $scheme . '://' . $host;
 
 		# 1. Generate RFC 8292 compliant VAPID JWT signature
 		my $claims = {
