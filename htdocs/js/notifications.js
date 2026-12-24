@@ -171,7 +171,7 @@ function normalizeDisplayText(text) {
 	return String(text || '').replace(/↵+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
-// UI-level fallback: strip snooze/detail URLs with matching brackets/parens and turn <...> URLs into pills
+// UI-level fallback: strip <snooze.html> links when slider is active and turn <...> URLs into pills
 function formatMessageWithLinks(text, options = {}) {
 	const hideSnoozeUrl = options.hideSnoozeUrl !== false;
 	let str = normalizeDisplayText(text);
@@ -282,8 +282,10 @@ function createRow(item) {
 	if (editAction) {
 		editAction.className = 'edit-action';
 		editAction.textContent = 'Edit alarm';
+		editAction.dataset.armed = '0';
 		editAction.onclick = (e) => {
 			e.stopPropagation();
+			if (editAction.dataset.armed !== '1') return;
 			const targetUrl = `/alarms_detail.html?id=${encodeURIComponent(item.alarm_id)}`;
 			try {
 				if (window.top && window.top !== window) {
@@ -300,8 +302,10 @@ function createRow(item) {
 	const del = document.createElement('div');
 	del.className = 'delete-action';
 	del.textContent = 'Delete';
+	del.dataset.armed = '0';
 	del.onclick = (e) => {
 		e.stopPropagation();
+		if (del.dataset.armed !== '1') return;
 		dismissItem(item.id, row, item.alarm_id);
 	};
 
@@ -466,53 +470,45 @@ async function dismissAll() {
 
 function attachSwipe(row, card, onFullSwipe, options = {}) {
 	const canEdit = Boolean(options.canEdit);
-	const drawerWidth = 104;
+	const drawerWidth = 92;
 	let startX = 0;
 	let currentX = 0;
 	let dragging = false;
-	let dragMode = null; // 'touch' | 'mouse' | null
-	let activePointerId = null;
-	let suppressClick = false;
 	let snapBackTimer = null;
 	let commitPending = false;
+	let lastWheelTime = 0;
 	let sliderDragging = false;
 	let sliderCooldownUntil = 0;
 
+	const editAction = row.querySelector('.edit-action');
+	const del = row.querySelector('.delete-action');
+
 	const setDrawerState = (dir) => {
+		if (editAction) editAction.dataset.armed = dir === 'right' ? '1' : '0';
+		if (del) del.dataset.armed = dir === 'left' ? '1' : '0';
 		row.classList.toggle('swiping', dir !== 'none');
 		row.classList.toggle('swipe-left', dir === 'left');
 		row.classList.toggle('swipe-right', dir === 'right');
 	};
 
-	const resetDrawer = () => {
-		if (snapBackTimer) {
-			clearTimeout(snapBackTimer);
-			snapBackTimer = null;
-		}
-		card.style.transition = 'transform 0.15s ease';
-		card.style.transform = 'translateX(0)';
-		setDrawerState('none');
-	};
-
-	const isInteractiveTarget = (target) =>
-		Boolean(target && target.closest('.snooze-panel, .snooze-slider, input[type="range"], button, a'));
-
-	const markSliderStart = () => {
-		sliderDragging = true;
-		dragging = false;
-		dragMode = null;
-		activePointerId = null;
-		currentX = 0;
-		resetDrawer();
-	};
-
-	const markSliderRelease = () => {
-		sliderDragging = false;
-		sliderCooldownUntil = Date.now() + 250;
-	};
-
 	const slider = card.querySelector('.snooze-slider');
 	if (slider) {
+		const markSliderStart = () => {
+			sliderDragging = true;
+			dragging = false;
+			currentX = 0;
+			if (snapBackTimer) {
+				clearTimeout(snapBackTimer);
+				snapBackTimer = null;
+			}
+			card.style.transition = 'transform 0.15s ease';
+			card.style.transform = 'translateX(0)';
+			setDrawerState('none');
+		};
+		const markSliderRelease = () => {
+			sliderDragging = false;
+			sliderCooldownUntil = Date.now() + 250;
+		};
 		slider.addEventListener('pointerdown', markSliderStart, { passive: true });
 		slider.addEventListener('pointerup', markSliderRelease, { passive: true });
 		slider.addEventListener('pointercancel', markSliderRelease, { passive: true });
@@ -521,49 +517,6 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		slider.addEventListener('touchcancel', markSliderRelease, { passive: true });
 		slider.addEventListener('change', markSliderRelease, { passive: true });
 	}
-
-	const applyDragOffset = (dx) => {
-		if (dx < 0) {
-			currentX = Math.max(dx, -160);
-			setDrawerState('left');
-			card.style.transform = `translateX(${currentX}px)`;
-		} else if (dx > 0 && canEdit) {
-			currentX = Math.min(dx, 140);
-			setDrawerState('right');
-			card.style.transform = `translateX(${currentX}px)`;
-		} else {
-			currentX = 0;
-			card.style.transform = 'translateX(0)';
-			setDrawerState('none');
-		}
-	};
-
-	const finishDrag = (allowFullSwipeDelete) => {
-		if (commitPending || sliderDragging) {
-			currentX = 0;
-			return;
-		}
-
-		if (allowFullSwipeDelete && currentX < -130) {
-			commitDelete();
-		} else if (currentX < -45) {
-			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = `translateX(-${drawerWidth}px)`;
-			setDrawerState('left');
-		} else if (canEdit && currentX > 45) {
-			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = `translateX(${drawerWidth}px)`;
-			setDrawerState('right');
-		} else {
-			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = 'translateX(0)';
-			snapBackTimer = setTimeout(() => {
-				setDrawerState('none');
-				snapBackTimer = null;
-			}, 200);
-		}
-		currentX = 0;
-	};
 
 	const commitDelete = () => {
 		if (commitPending) return;
@@ -585,10 +538,9 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		card.addEventListener('transitionend', done, { once: true });
 	};
 
-	// Touch swipe (mobile/tablet)
 	card.addEventListener('touchstart', e => {
 		if (commitPending || sliderDragging || Date.now() < sliderCooldownUntil) return;
-		if (isInteractiveTarget(e.target)) return;
+		if (e.target.closest('input[type="range"], button, a')) return;
 		if (snapBackTimer) {
 			clearTimeout(snapBackTimer);
 			snapBackTimer = null;
@@ -596,81 +548,56 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		startX = e.touches[0].clientX;
 		currentX = 0;
 		dragging = true;
-		dragMode = 'touch';
 		card.style.transition = 'none';
 	}, { passive: true });
 
 	card.addEventListener('touchmove', e => {
-		if (!dragging || dragMode !== 'touch' || commitPending || sliderDragging) return;
-		applyDragOffset(e.touches[0].clientX - startX);
+		if (!dragging || commitPending || sliderDragging) return;
+		const dx = e.touches[0].clientX - startX;
+		if (dx < 0) {
+			if (editAction) editAction.dataset.armed = '0';
+			if (del) del.dataset.armed = '0';
+			currentX = Math.max(dx, -160);
+			setDrawerState('left');
+			card.style.transform = `translateX(${currentX}px)`;
+		} else if (dx > 0 && canEdit) {
+			if (editAction) editAction.dataset.armed = '0';
+			if (del) del.dataset.armed = '0';
+			currentX = Math.min(dx, 140);
+			setDrawerState('right');
+			card.style.transform = `translateX(${currentX}px)`;
+		} else {
+			currentX = 0;
+			card.style.transform = 'translateX(0)';
+			setDrawerState('none');
+		}
 	}, { passive: true });
 
 	card.addEventListener('touchend', () => {
-		if (!dragging || dragMode !== 'touch') return;
+		if (!dragging) return;
 		dragging = false;
-		dragMode = null;
-		finishDrag(true);
-	});
-
-	// Mouse drag swipe (non-touch desktop)
-	card.addEventListener('pointerdown', e => {
-		if (e.pointerType !== 'mouse' || e.button !== 0) return;
-		if (commitPending || sliderDragging || Date.now() < sliderCooldownUntil) return;
-		if (isInteractiveTarget(e.target)) return;
-		if (snapBackTimer) {
-			clearTimeout(snapBackTimer);
-			snapBackTimer = null;
-		}
-		startX = e.clientX;
-		currentX = 0;
-		dragging = true;
-		dragMode = 'mouse';
-		activePointerId = e.pointerId;
-		suppressClick = false;
-		card.style.transition = 'none';
-		try {
-			card.setPointerCapture(e.pointerId);
-		} catch (err) {
-			// Ignore if capture is unsupported
-		}
-	});
-
-	card.addEventListener('pointermove', e => {
-		if (!dragging || dragMode !== 'mouse' || e.pointerId !== activePointerId) return;
 		if (commitPending || sliderDragging) return;
-		const dx = e.clientX - startX;
-		if (Math.abs(dx) > 6) suppressClick = true;
-		applyDragOffset(dx);
+
+		if (currentX < -130) {
+			commitDelete();
+		} else if (currentX < -45) {
+			card.style.transition = 'transform 0.2s ease';
+			card.style.transform = `translateX(-${drawerWidth}px)`;
+			setDrawerState('left');
+		} else if (canEdit && currentX > 45) {
+			card.style.transition = 'transform 0.2s ease';
+			card.style.transform = `translateX(${drawerWidth}px)`;
+			setDrawerState('right');
+		} else {
+			card.style.transition = 'transform 0.2s ease';
+			card.style.transform = 'translateX(0)';
+			snapBackTimer = setTimeout(() => {
+				setDrawerState('none');
+				snapBackTimer = null;
+			}, 200);
+		}
+		currentX = 0;
 	});
-
-	const endMouseDrag = (e) => {
-		if (!dragging || dragMode !== 'mouse') return;
-		if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
-		dragging = false;
-		dragMode = null;
-		if (activePointerId !== null) {
-			try {
-				card.releasePointerCapture(activePointerId);
-			} catch (err) {
-				// Ignore
-			}
-			activePointerId = null;
-		}
-		finishDrag(false);
-		if (suppressClick) {
-			setTimeout(() => { suppressClick = false; }, 0);
-		}
-	};
-
-	card.addEventListener('pointerup', endMouseDrag);
-	card.addEventListener('pointercancel', endMouseDrag);
-
-	card.addEventListener('click', e => {
-		if (!suppressClick) return;
-		e.preventDefault();
-		e.stopPropagation();
-		suppressClick = false;
-	}, true);
 
 	// Trackpad / horizontal-wheel swipe (macOS Safari & precision touchpads)
 	let wheelOffset = 0;
@@ -701,9 +628,9 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		}
 	};
 
-	row.addEventListener('wheel', e => {
+	const handleWheel = e => {
 		if (commitPending || sliderDragging || Date.now() < sliderCooldownUntil) return;
-		if (isInteractiveTarget(e.target)) return;
+		if (e.target.closest('input[type="range"], button, a')) return;
 
 		const absX = Math.abs(e.deltaX);
 		const absY = Math.abs(e.deltaY);
@@ -711,11 +638,15 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 
 		document.body.classList.add('swipe-enabled');
 		e.preventDefault();
+		e.stopPropagation();
+		lastWheelTime = Date.now();
 
 		if (wheelSettleTimer) {
 			clearTimeout(wheelSettleTimer);
 			wheelSettleTimer = null;
 		}
+		if (editAction) editAction.dataset.armed = '0';
+		if (del) del.dataset.armed = '0';
 
 		const multiplier = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 120 : 1);
 		const deltaX = e.deltaX * multiplier;
@@ -737,7 +668,37 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		}
 
 		wheelSettleTimer = setTimeout(settleWheelSwipe, 260);
-	}, { passive: false });
+	};
+
+	row.addEventListener('wheel', handleWheel, { passive: false });
+	card.addEventListener('wheel', handleWheel, { passive: false });
+
+	window.addEventListener('scroll', () => {
+		if (!wheelSettleTimer) return;
+		clearTimeout(wheelSettleTimer);
+		wheelSettleTimer = null;
+		wheelOffset = 0;
+		card.style.transition = 'transform 0.15s ease';
+		card.style.transform = 'translateX(0)';
+		setDrawerState('none');
+	}, { passive: true });
+
+	if (del) {
+		del.addEventListener('pointerdown', e => {
+			if (Date.now() - lastWheelTime < 300) {
+				del.dataset.armed = '0';
+				e.preventDefault();
+			}
+		});
+	}
+	if (editAction) {
+		editAction.addEventListener('pointerdown', e => {
+			if (Date.now() - lastWheelTime < 300) {
+				editAction.dataset.armed = '0';
+				e.preventDefault();
+			}
+		});
+	}
 }
 
 function escapeHtml(str) {
@@ -748,6 +709,11 @@ function escapeHtml(str) {
 		'"': '&quot;',
 		"'": '&#39;'
 	}[s]));
+}
+
+const noticeCloseBtn = document.getElementById('deleted-alarm-close');
+if (noticeCloseBtn) {
+	noticeCloseBtn.addEventListener('click', dismissDeletedAlarmNotice);
 }
 
 syncSwipeCapabilityClass();
