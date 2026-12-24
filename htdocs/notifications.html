@@ -127,6 +127,7 @@
 			z-index: 2;
 		}
 		.card.highlight {
+			background: #f0f7ff;
 			box-shadow: inset 4px 0 0 var(--accent);
 		}
 		.card-top {
@@ -176,7 +177,30 @@
 		.body {
 			font-size: 14px;
 			color: #444444;
-			line-height: 1.4;
+			line-height: 1.55;
+		}
+		.body .notif-link-pill {
+			display: inline;
+			padding: 1px 6px;
+			margin: 0 1px;
+			border-radius: 999px;
+			background: rgba(0, 123, 255, 0.09);
+			color: var(--accent-hover);
+			border: none;
+			font-size: 12px;
+			font-weight: 500;
+			line-height: 1.2;
+			text-decoration: none;
+			white-space: nowrap;
+			-webkit-box-decoration-break: clone;
+			box-decoration-break: clone;
+		}
+		.body .notif-link-pill:hover {
+			background: rgba(0, 123, 255, 0.16);
+			text-decoration: underline;
+		}
+		.body .notif-link-pill:active {
+			background: rgba(0, 123, 255, 0.24);
 		}
 
 		/* Inline custom snooze slider */

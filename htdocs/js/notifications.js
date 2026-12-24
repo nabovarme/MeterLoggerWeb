@@ -80,6 +80,86 @@ function updateDeleteAllState() {
 	btn.disabled = count === 0;
 }
 
+function isSafeNotificationUrl(rawUrl) {
+	try {
+		const parsed = new URL(rawUrl, window.location.origin);
+		return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+	} catch (e) {
+		return false;
+	}
+}
+
+function getLinkPillLabel(urlStr) {
+	try {
+		const parsed = new URL(urlStr, window.location.origin);
+		if (parsed.pathname.includes('detail.epl')) {
+			return 'details';
+		}
+		if (parsed.pathname.includes('snooze.html')) {
+			return 'snooze';
+		}
+		if (parsed.pathname.includes('notifications.html')) {
+			return 'notifications';
+		}
+		return parsed.hostname.replace(/^www\./, '');
+	} catch (e) {
+		return 'open link';
+	}
+}
+
+function formatMessageWithLinks(text, options = {}) {
+	const hideSnoozeUrl = options.hideSnoozeUrl !== false;
+	let str = String(text || '');
+
+	if (hideSnoozeUrl) {
+		// Remove "Snooze https://.../snooze.html?..." or standalone snooze.html URLs
+		str = str.replace(/\s*\bSnooze\s+https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*/gi, '');
+		str = str.replace(/\s*https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*/gi, '');
+	}
+
+	// Match optional surrounding parentheses around a URL so "(https://.../detail.epl...)" becomes a clean pill
+	const urlRegex = /(\()?(https?:\/\/[^\s<>"']+|\/[A-Za-z0-9_./?=&%-]+)(\))?/g;
+	let result = '';
+	let lastIndex = 0;
+	let match;
+
+	while ((match = urlRegex.exec(str)) !== null) {
+		const openParen = match[1] || '';
+		let candidate = match[2];
+		let closeParen = match[3] || '';
+		let trailing = '';
+
+		const punctMatch = candidate.match(/([.,;:!?]+)$/);
+		if (punctMatch) {
+			trailing = punctMatch[1];
+			candidate = candidate.slice(0, -trailing.length);
+		}
+
+		result += escapeHtml(str.slice(lastIndex, match.index));
+
+		if (isSafeNotificationUrl(candidate)) {
+			const href = escapeHtml(candidate);
+			const label = escapeHtml(getLinkPillLabel(candidate));
+			const isDetail = candidate.includes('detail.epl');
+			if (!isDetail) {
+				result += escapeHtml(openParen);
+			}
+			result += `<a class="notif-link-pill" href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+			if (!isDetail) {
+				result += escapeHtml(closeParen);
+			}
+		} else {
+			result += escapeHtml(openParen + candidate + closeParen);
+		}
+
+		result += escapeHtml(trailing);
+		lastIndex = match.index + match[0].length;
+	}
+
+	result += escapeHtml(str.slice(lastIndex));
+	return result.replace(/\s{2,}/g, ' ').trim();
+}
+
 async function loadNotifications() {
 	const list = document.getElementById('list');
 	try {
@@ -116,6 +196,12 @@ async function loadNotifications() {
 
 		list.innerHTML = '';
 		items.forEach(item => list.appendChild(createRow(item)));
+
+		const highlightedCard = list.querySelector('.card.highlight');
+		if (highlightedCard) {
+			highlightedCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+		}
+
 		updateDeleteAllState();
 	} catch (err) {
 		list.innerHTML = '<div class="empty">Failed to load notifications.</div>';
@@ -141,7 +227,11 @@ function createRow(item) {
 		String(item.snooze_auth_key).toLowerCase() === highlightKey.toLowerCase();
 	const matchesAlarmId = highlightAlarmId && item.alarm_id !== undefined && item.alarm_id !== null &&
 		String(item.alarm_id) === String(highlightAlarmId);
-	card.className = 'card' + ((matchesKey || matchesAlarmId) ? ' highlight' : '');
+	const isHighlighted = !!(matchesKey || matchesAlarmId);
+	card.className = 'card' + (isHighlighted ? ' highlight' : '');
+	if (isHighlighted) {
+		card.dataset.highlighted = '1';
+	}
 
 	// Calculate per-alarm minSnoozeSec and initial snooze value (mirrors snooze.html)
 	const minSnoozeSec = repeatSec > 0 ? repeatSec : 60;
@@ -181,7 +271,7 @@ function createRow(item) {
 				<button type="button" class="card-delete-btn" aria-label="Delete notification" title="Delete">&times;</button>
 			</div>
 		</div>
-		<div class="body">${escapeHtml(item.message || '')}</div>
+		<div class="body">${formatMessageWithLinks(item.message || '', { hideSnoozeUrl: hasSnooze })}</div>
 		${snoozePanel}
 		<div class="status"></div>
 	`;
@@ -288,7 +378,7 @@ function attachSwipe(row, card, onFullSwipe) {
 	let snapBackTimer = null;
 
 	card.addEventListener('touchstart', e => {
-		if (e.target.closest('input[type="range"], button')) return;
+		if (e.target.closest('input[type="range"], button, a')) return;
 		if (snapBackTimer) {
 			clearTimeout(snapBackTimer);
 			snapBackTimer = null;
