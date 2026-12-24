@@ -519,7 +519,6 @@ function attachSwipe(row, card, onFullSwipe) {
 		if (commitPending) return;
 
 		if (wheelOffset < -45) {
-			// Snap open to reveal Delete; do NOT auto-delete on wheel momentum
 			wheelOffset = -92;
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = 'translateX(-92px)';
@@ -588,11 +587,6 @@ function escapeHtml(str) {
 		'"': '&quot;',
 		"'": '&#39;'
 	}[s]));
-}
-
-const noticeCloseBtn = document.getElementById('deleted-alarm-close');
-if (noticeCloseBtn) {
-	noticeCloseBtn.addEventListener('click', dismissDeletedAlarmNotice);
 }
 
 syncSwipeCapabilityClass();

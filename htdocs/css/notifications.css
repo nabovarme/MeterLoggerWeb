@@ -132,17 +132,6 @@ h1 {
 	gap: 8px;
 }
 
-.deleted-notice-close {
-	background: none;
-	border: 0;
-	color: inherit;
-	font-size: 18px;
-	line-height: 1;
-	padding: 2px 4px;
-	cursor: pointer;
-	border-radius: 4px;
-}
-
 .deleted-notice-progress {
 	position: absolute;
 	left: 0;
