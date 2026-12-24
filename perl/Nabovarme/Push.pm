@@ -4,7 +4,7 @@ use strict;
 use warnings;
 use utf8;
 use LWP::UserAgent;
-use JSON ();
+use JSON qw(encode_json false true);
 use MIME::Base64 qw(encode_base64url decode_base64url);
 use Crypt::JWT qw(encode_jwt);
 use Crypt::PK::ECC;
@@ -13,6 +13,7 @@ use Crypt::Digest::SHA256 qw(sha256);
 use Crypt::Mac::HMAC qw(hmac);
 use Crypt::AuthEnc::GCM;
 use URI;
+use URI::Escape;
 use Nabovarme::Db;
 use Nabovarme::Number::Phone;
 
@@ -24,6 +25,85 @@ sub normalize_urgency {
 	my $val = lc($raw);
 	$val =~ s/^\s+|\s+$//g;
 	return $VALID_URGENCY{$val} ? $val : 'high';
+}
+
+# Parse raw down_message / up_message into clean push body and extracted URLs
+sub format_push_message {
+	my ($raw) = @_;
+	my $text = defined $raw ? $raw : '';
+
+	# Normalize stray newline markers
+	$text =~ s/↵+/ /g;
+	$text =~ s/[\r\n]+/ /g;
+
+	# Extract snooze URL if present (handled via UI slider / action instead of raw text)
+	my ($snooze_url) = $text =~ m{\bSnooze\s+\(?(https?://\S*snooze\.html\S*)\)?}i;
+	$snooze_url ||= ($text =~ m{\(?(https?://\S*snooze\.html\S*)\)?}i)[0];
+
+	$text =~ s/\s*\bSnooze\s+\(?https?:\/\/\S*snooze\.html\S*\)?//gi;
+	$text =~ s/\s*\(?https?:\/\/\S*snooze\.html\S*\)?//gi;
+
+	# Extract primary detail/settings URL if present
+	my ($detail_url) = $text =~ m{\(?(https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*)\)?}i;
+	$text =~ s/\s*\(?https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*\)?//gi;
+
+	# Remove empty parentheses and stray whitespace/punctuation artifacts
+	$text =~ s/\(\s*\)//g;
+	$text =~ s/\s+([.,;:!?])/$1/g;
+	$text =~ s/\s{2,}/ /g;
+	$text =~ s/^\s+|\s+$//g;
+
+	return (
+		body       => $text,
+		detail_url => $detail_url,
+		snooze_url => $snooze_url,
+	);
+}
+
+# Helper for callers sending an alarm state change (down_message / up_message)
+sub build_alarm_push_payload {
+	my ($class, %args) = @_;
+
+	my $is_up      = $args{is_up} ? 1 : 0;
+	my $raw_msg    = $is_up ? $args{up_message} : $args{down_message};
+	my %parsed     = format_push_message($raw_msg);
+	my $alarm_id   = $args{alarm_id};
+	my $serial     = $args{serial};
+	my $key        = $args{snooze_auth_key};
+	my $repeat_sec = $args{repeat} || 0;
+
+	my $title = $args{title} || ($is_up ? 'MeterLogger Recovered' : 'MeterLogger Alert');
+	my $url   = $args{url} || $parsed{detail_url};
+
+	unless ($url) {
+		$url = '/notifications.html';
+		my @q;
+		push @q, 'alarm_id=' . uri_escape($alarm_id) if defined $alarm_id && $alarm_id ne '';
+		push @q, 'key=' . uri_escape($key)           if defined $key && $key ne '';
+		$url .= '?' . join('&', @q) if @q;
+	}
+
+	my @actions;
+	if ($parsed{detail_url}) {
+		push @actions, { action => 'view', title => 'Details', url => $parsed{detail_url} };
+	}
+	if (!$is_up && $repeat_sec > 0 && $parsed{snooze_url}) {
+		push @actions, { action => 'snooze', title => 'Snooze', url => $parsed{snooze_url} };
+	}
+
+	my %payload = (
+		title    => $title,
+		body     => $parsed{body},
+		url      => $url,
+		tag      => $args{tag} || ($serial ? "meter-$serial" : 'meter-alarm-default'),
+		renotify => $args{renotify} // ($is_up ? false : true),
+		urgency  => $args{urgency}  || ($is_up ? 'normal' : 'high'),
+	);
+
+	$payload{alarm_id} = "$alarm_id" if defined $alarm_id && $alarm_id ne '';
+	$payload{actions}  = \@actions  if @actions;
+
+	return \%payload;
 }
 
 # send_notification_to_phone
@@ -46,6 +126,20 @@ sub send_notification_to_phone {
 	my %payload_data = %$payload_args;
 	my $alarm_id = $payload_data{alarm_id};
 	my $urgency  = normalize_urgency(delete $payload_data{urgency});
+
+	# Parse raw message if caller passed down_message/up_message instead of pre-formatted body
+	if (!exists $payload_data{body} || $payload_data{body} eq '') {
+		my $raw_msg = delete $payload_data{down_message};
+		$raw_msg = delete $payload_data{up_message} unless defined $raw_msg;
+		if (defined $raw_msg) {
+			my %parsed = format_push_message($raw_msg);
+			$payload_data{body} = $parsed{body};
+			$payload_data{url}  ||= $parsed{detail_url} if $parsed{detail_url};
+		}
+	} else {
+		delete $payload_data{down_message};
+		delete $payload_data{up_message};
+	}
 
 	# Keep alarm_id in payload_data so the Service Worker receives it in options.data
 	if (defined $alarm_id && $alarm_id ne '') {
@@ -96,7 +190,7 @@ sub send_notification_to_phone {
 	$sth->execute($phone);
 
 	my $ua = LWP::UserAgent->new(timeout => 10);
-	my $payload_json = JSON::encode_json(\%payload_data);
+	my $payload_json = encode_json(\%payload_data);
 	my $sent_count = 0;
 
 	while (my $row = $sth->fetchrow_hashref) {

@@ -14,13 +14,9 @@ function closeNotifications() {
 	}
 }
 
-// Human-readable duration (mirrors snooze.html / Perl human_duration)
 function humanDuration(seconds) {
 	if (seconds === undefined || seconds === null) return '';
-
-	if (seconds >= 31536000) {
-		return '1 year';
-	}
+	if (seconds >= 31536000) return '1 year';
 
 	let value, unit;
 	if (seconds < 60) {
@@ -47,7 +43,6 @@ function humanDuration(seconds) {
 	return `${value} ${unit}`;
 }
 
-// Snap seconds to nearest display unit (mirrors snooze.html)
 function snapToFormatted(seconds) {
 	if (seconds < 3600) return Math.round(seconds / 60) * 60;
 	if (seconds < 86400) return Math.round(seconds / 3600) * 3600;
@@ -57,7 +52,6 @@ function snapToFormatted(seconds) {
 	return Math.round(seconds / 31536000) * 31536000;
 }
 
-// Logarithmic slider (0-100) <-> seconds conversion
 function sliderToSeconds(value, minSnoozeSec) {
 	const safeMin = Math.max(Number(minSnoozeSec) || 60, 1);
 	const scale = value / 100;
@@ -92,18 +86,10 @@ function isSafeNotificationUrl(rawUrl) {
 function getLinkPillLabel(urlStr) {
 	try {
 		const parsed = new URL(urlStr, window.location.origin);
-		if (parsed.pathname.includes('detail.epl')) {
-			return 'details';
-		}
-		if (parsed.pathname.includes('alarms_detail.epl')) {
-			return 'settings';
-		}
-		if (parsed.pathname.includes('snooze.html')) {
-			return 'snooze';
-		}
-		if (parsed.pathname.includes('notifications.html')) {
-			return 'notifications';
-		}
+		if (parsed.pathname.includes('alarms_detail.epl')) return 'settings';
+		if (parsed.pathname.includes('detail.epl')) return 'details';
+		if (parsed.pathname.includes('snooze.html')) return 'snooze';
+		if (parsed.pathname.includes('notifications.html')) return 'notifications';
 		return parsed.hostname.replace(/^www\./, '');
 	} catch (e) {
 		return 'open link';
@@ -111,45 +97,19 @@ function getLinkPillLabel(urlStr) {
 }
 
 function normalizeDisplayText(text) {
-	return String(text || '').replace(/↵+/g, ' ');
+	return String(text || '').replace(/↵+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
-function stripSnoozeLinks(text, hideSnoozeUrl) {
-	let str = String(text || '');
-	if (!hideSnoozeUrl) return str;
-
-	str = str.replace(/\bSnooze\s+https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*/gi, '');
-	str = str.replace(/https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*/gi, '');
-	return str;
-}
-
-function cleanEmptyParentheses(htmlOrText) {
-	let str = String(htmlOrText || '');
-
-	// Unwrap paired parentheses around detail pills so "(details)" renders cleanly as "details"
-	str = str.replace(/\(\s*(<a\s+class="notif-link-pill"[^>]*>details<\/a>)\s*\)/gi, '$1');
-
-	// Remove empty or whitespace-only parentheses (both plain and HTML-escaped)
-	str = str.replace(/\(\s*\)/g, '');
-	str = str.replace(/&#40;\s*&#41;|&lpar;\s*&rpar;/gi, '');
-
-	// Remove "Snooze" if left with empty parentheses
-	str = str.replace(/\bSnooze\s*\(\s*\)/gi, '');
-
-	// Clean up stray spaces before punctuation or multiple spaces
-	str = str.replace(/\s+([.,;:!?])/g, '$1');
-	str = str.replace(/\s{2,}/g, ' ');
-	return str.trim();
-}
-
+// Backward-compatible fallback for legacy messages that still contain raw URLs
 function formatMessageWithLinks(text, options = {}) {
 	const hideSnoozeUrl = options.hideSnoozeUrl !== false;
-
-	// Pass 1: normalize text, strip snooze URLs, and turn remaining safe URLs into pills
 	let str = normalizeDisplayText(text);
-	str = stripSnoozeLinks(str, hideSnoozeUrl);
 
-	// Only match URLs preceded by start, whitespace, or '(' so units like "l/h" are never touched
+	if (hideSnoozeUrl) {
+		str = str.replace(/\s*\bSnooze\s+\(?https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*\)?/gi, '');
+		str = str.replace(/\s*\(?https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*\)?/gi, '');
+	}
+
 	const urlRegex = /(^|[\s(])(https?:\/\/[^\s<>"']+|\/[A-Za-z0-9_./?=&%-]+)/g;
 	let result = '';
 	let lastIndex = 0;
@@ -181,9 +141,9 @@ function formatMessageWithLinks(text, options = {}) {
 	}
 
 	result += escapeHtml(str.slice(lastIndex));
-
-	// Pass 2: remove any empty parentheses or leftover spacing artifacts
-	return cleanEmptyParentheses(result);
+	result = result.replace(/\(\s*(<a\s+class="notif-link-pill"[^>]*>details<\/a>)\s*\)/gi, '$1');
+	result = result.replace(/\(\s*\)|\bSnooze\s*\(\s*\)/gi, '');
+	return result.replace(/\s+([.,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
 async function loadNotifications() {
@@ -198,7 +158,6 @@ async function loadNotifications() {
 		const data = await res.json();
 		const allItems = data.notifications || [];
 
-		// Keep only the latest 'down' and latest 'up' notification per meter (serial)
 		const seenMeterBuckets = new Set();
 		const items = allItems.filter(item => {
 			const hasAlarmId = item.alarm_id !== undefined && item.alarm_id !== null && item.alarm_id !== '';
@@ -210,7 +169,6 @@ async function loadNotifications() {
 
 			if (seenMeterBuckets.has(key)) return false;
 			seenMeterBuckets.add(key);
-
 			return true;
 		});
 
@@ -255,11 +213,8 @@ function createRow(item) {
 		String(item.alarm_id) === String(highlightAlarmId);
 	const isHighlighted = !!(matchesKey || matchesAlarmId);
 	card.className = 'card' + (isHighlighted ? ' highlight' : '');
-	if (isHighlighted) {
-		card.dataset.highlighted = '1';
-	}
+	if (isHighlighted) card.dataset.highlighted = '1';
 
-	// Calculate per-alarm minSnoozeSec and initial snooze value (mirrors snooze.html)
 	const minSnoozeSec = repeatSec > 0 ? repeatSec : 60;
 	let snoozeVal = Number(item.snooze) || 0;
 	let isDefault = false;
@@ -268,9 +223,8 @@ function createRow(item) {
 		snoozeVal = Number(item.default_snooze);
 		isDefault = true;
 	}
-	if (snoozeVal < minSnoozeSec) {
-		snoozeVal = minSnoozeSec;
-	}
+	if (snoozeVal < minSnoozeSec) snoozeVal = minSnoozeSec;
+
 	const initialSnooze = snapToFormatted(snoozeVal);
 	const initialSliderPos = secondsToSlider(initialSnooze, minSnoozeSec);
 	const initialLabel = isDefault
@@ -313,15 +267,12 @@ function createRow(item) {
 		const label = card.querySelector('.snooze-label');
 
 		slider.addEventListener('input', () => {
-			let seconds = sliderToSeconds(parseInt(slider.value, 10), minSnoozeSec);
-			seconds = snapToFormatted(seconds);
+			const seconds = snapToFormatted(sliderToSeconds(parseInt(slider.value, 10), minSnoozeSec));
 			label.textContent = humanDuration(seconds);
 		});
 
 		slider.addEventListener('change', () => {
-			let seconds = sliderToSeconds(parseInt(slider.value, 10), minSnoozeSec);
-			seconds = snapToFormatted(seconds);
-
+			const seconds = snapToFormatted(sliderToSeconds(parseInt(slider.value, 10), minSnoozeSec));
 			label.textContent = humanDuration(seconds);
 			snoozeAlarm(item.snooze_auth_key, seconds, card);
 			slider.value = secondsToSlider(seconds, minSnoozeSec);
@@ -330,13 +281,11 @@ function createRow(item) {
 				isDefault = false;
 				panel.classList.remove('default-state');
 			}
-
 			if (navigator.vibrate) navigator.vibrate(20);
 		});
 	}
 
 	attachSwipe(row, card, () => dismissItem(item.id, row, item.alarm_id));
-
 	row.appendChild(del);
 	row.appendChild(card);
 	return row;
@@ -347,11 +296,9 @@ async function snoozeAlarm(authKey, seconds, card) {
 	try {
 		const res = await fetch(`/api/snooze/${encodeURIComponent(authKey)}/${encodeURIComponent(seconds)}`);
 		const data = await res.json();
-		if (data.authorized) {
-			status.textContent = `Snoozed for ${data.alarm.snooze_human || humanDuration(seconds)}.`;
-		} else {
-			status.textContent = data.error || 'Could not snooze this alarm.';
-		}
+		status.textContent = data.authorized
+			? `Snoozed for ${data.alarm.snooze_human || humanDuration(seconds)}.`
+			: (data.error || 'Could not snooze this alarm.');
 	} catch (e) {
 		status.textContent = 'Network error while snoozing.';
 	}
