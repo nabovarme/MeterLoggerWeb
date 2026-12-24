@@ -261,10 +261,8 @@ function createRow(item) {
 	const del = document.createElement('div');
 	del.className = 'delete-action';
 	del.textContent = 'Delete';
-	del.dataset.armed = '0';
 	del.onclick = (e) => {
 		e.stopPropagation();
-		if (del.dataset.armed !== '1') return;
 		dismissItem(item.id, row, item.alarm_id);
 	};
 
@@ -430,13 +428,8 @@ function attachSwipe(row, card, onFullSwipe) {
 	let dragging = false;
 	let snapBackTimer = null;
 	let commitPending = false;
-	let lastWheelTime = 0;
-
-	const del = row.querySelector('.delete-action');
 
 	const setDrawerOpen = (open) => {
-		if (!del) return;
-		del.dataset.armed = open ? '1' : '0';
 		row.classList.toggle('swiping', open);
 	};
 
@@ -478,7 +471,6 @@ function attachSwipe(row, card, onFullSwipe) {
 		const dx = e.touches[0].clientX - startX;
 		if (dx < 0) {
 			row.classList.add('swiping');
-			if (del) del.dataset.armed = '0';
 			currentX = Math.max(dx, -160);
 			card.style.transform = `translateX(${currentX}px)`;
 		} else {
@@ -544,13 +536,11 @@ function attachSwipe(row, card, onFullSwipe) {
 
 		document.body.classList.add('swipe-enabled');
 		e.preventDefault();
-		lastWheelTime = Date.now();
 
 		if (wheelSettleTimer) {
 			clearTimeout(wheelSettleTimer);
 			wheelSettleTimer = null;
 		}
-		if (del) del.dataset.armed = '0';
 
 		const multiplier = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 120 : 1);
 		const deltaX = e.deltaX * multiplier;
@@ -568,15 +558,6 @@ function attachSwipe(row, card, onFullSwipe) {
 
 		wheelSettleTimer = setTimeout(settleWheelSwipe, 260);
 	}, { passive: false });
-
-	if (del) {
-		del.addEventListener('pointerdown', e => {
-			if (Date.now() - lastWheelTime < 300) {
-				del.dataset.armed = '0';
-				e.preventDefault();
-			}
-		});
-	}
 }
 
 function escapeHtml(str) {
