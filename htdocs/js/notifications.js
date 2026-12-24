@@ -424,20 +424,42 @@ function attachSwipe(row, card, onFullSwipe) {
 	let currentX = 0;
 	let dragging = false;
 	let snapBackTimer = null;
+	let commitPending = false;
+
+	const commitDelete = () => {
+		if (commitPending) return;
+		commitPending = true;
+
+		let finished = false;
+		const done = () => {
+			if (finished) return;
+			finished = true;
+			clearTimeout(fallbackTimer);
+			onFullSwipe();
+		};
+
+		const fallbackTimer = setTimeout(done, 260);
+		card.style.transition = 'transform 0.2s ease';
+		row.classList.add('swiping');
+		card.style.transform = 'translateX(-100%)';
+		card.addEventListener('transitionend', done, { once: true });
+	};
 
 	card.addEventListener('touchstart', e => {
+		if (commitPending) return;
 		if (e.target.closest('input[type="range"], button, a')) return;
 		if (snapBackTimer) {
 			clearTimeout(snapBackTimer);
 			snapBackTimer = null;
 		}
 		startX = e.touches[0].clientX;
+		currentX = 0;
 		dragging = true;
 		card.style.transition = 'none';
 	}, { passive: true });
 
 	card.addEventListener('touchmove', e => {
-		if (!dragging) return;
+		if (!dragging || commitPending) return;
 		const dx = e.touches[0].clientX - startX;
 		if (dx < 0) {
 			row.classList.add('swiping');
@@ -453,15 +475,16 @@ function attachSwipe(row, card, onFullSwipe) {
 	card.addEventListener('touchend', () => {
 		if (!dragging) return;
 		dragging = false;
-		card.style.transition = 'transform 0.2s ease';
+		if (commitPending) return;
+
 		if (currentX < -130) {
-			row.classList.add('swiping');
-			card.style.transform = 'translateX(-100%)';
-			onFullSwipe();
+			commitDelete();
 		} else if (currentX < -45) {
+			card.style.transition = 'transform 0.2s ease';
 			row.classList.add('swiping');
 			card.style.transform = 'translateX(-92px)';
 		} else {
+			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = 'translateX(0)';
 			snapBackTimer = setTimeout(() => {
 				row.classList.remove('swiping');
@@ -473,17 +496,33 @@ function attachSwipe(row, card, onFullSwipe) {
 
 	// Trackpad / horizontal-wheel swipe (e.g. macOS & Windows precision touchpads)
 	let wheelOffset = 0;
-	let wheelResetTimer = null;
-	let wheelCommitted = false;
+	let wheelSettleTimer = null;
 
-	const resetWheelState = () => {
-		wheelOffset = 0;
-		wheelCommitted = false;
-		wheelResetTimer = null;
+	const settleWheelSwipe = () => {
+		wheelSettleTimer = null;
+		if (commitPending) return;
+
+		if (wheelOffset < -130) {
+			commitDelete();
+		} else if (wheelOffset < -45) {
+			wheelOffset = -92;
+			card.style.transition = 'transform 0.2s ease';
+			row.classList.add('swiping');
+			card.style.transform = 'translateX(-92px)';
+		} else {
+			wheelOffset = 0;
+			card.style.transition = 'transform 0.2s ease';
+			card.style.transform = 'translateX(0)';
+			setTimeout(() => {
+				if (!commitPending && wheelOffset === 0) {
+					row.classList.remove('swiping');
+				}
+			}, 200);
+		}
 	};
 
 	row.addEventListener('wheel', e => {
-		if (wheelCommitted) return;
+		if (commitPending) return;
 		if (e.target.closest('input[type="range"], button, a')) return;
 
 		const absX = Math.abs(e.deltaX);
@@ -493,9 +532,9 @@ function attachSwipe(row, card, onFullSwipe) {
 		document.body.classList.add('swipe-enabled');
 		e.preventDefault();
 
-		if (wheelResetTimer) {
-			clearTimeout(wheelResetTimer);
-			wheelResetTimer = null;
+		if (wheelSettleTimer) {
+			clearTimeout(wheelSettleTimer);
+			wheelSettleTimer = null;
 		}
 
 		// Scale line/page deltaModes so trackpad feel stays consistent
@@ -513,27 +552,18 @@ function attachSwipe(row, card, onFullSwipe) {
 			row.classList.remove('swiping');
 		}
 
-		wheelResetTimer = setTimeout(() => {
-			card.style.transition = 'transform 0.2s ease';
-			if (wheelOffset < -130) {
-				wheelCommitted = true;
-				row.classList.add('swiping');
-				card.style.transform = 'translateX(-100%)';
-				onFullSwipe();
-				wheelResetTimer = null;
-			} else if (wheelOffset < -45) {
-				wheelOffset = -92;
-				row.classList.add('swiping');
-				card.style.transform = 'translateX(-92px)';
-			} else {
-				card.style.transform = 'translateX(0)';
-				wheelResetTimer = setTimeout(() => {
-					row.classList.remove('swiping');
-					resetWheelState();
-				}, 200);
-			}
-		}, 160);
+		// Wait until horizontal wheel/momentum events settle before committing
+		wheelSettleTimer = setTimeout(settleWheelSwipe, 220);
 	}, { passive: false });
+
+	if ('onwheelend' in row || 'onscrollend' in row) {
+		row.addEventListener('scrollend', () => {
+			if (wheelSettleTimer) {
+				clearTimeout(wheelSettleTimer);
+				settleWheelSwipe();
+			}
+		}, { passive: true });
+	}
 }
 
 function escapeHtml(str) {
