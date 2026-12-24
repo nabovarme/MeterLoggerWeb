@@ -309,6 +309,8 @@ This condition triggers an alarm only if the valve has stayed closed long enough
 
 Notification handling is split into two phases: **dispatch** (alarm evaluation in Perl to Web Push and database history logging) and **display** (API retrieval, deduplication, and rendering in the notifications UI).
 
+Links in `down_message` and `up_message` templates must be enclosed in angle brackets (`<...>`) so they are extracted unambiguously without interfering with surrounding punctuation (for example, `<https://meterlogger.net/detail.epl?serial=$serial>` or `<https://meterlogger.net/snooze.html?$snooze_auth_key>`).
+
 ### 1. Notification Dispatch
 
 #### Step 1: Evaluation and Anti-Hysteresis (`meter_alarm.pl`)
@@ -321,23 +323,26 @@ Notification handling is split into two phases: **dispatch** (alarm evaluation i
 
 #### Step 2: Payload Construction (`meter_alarm.pl` + `Nabovarme::Push`)
 - `sms_send` dispatches the full raw message text (including any links).
-- `push_send` sanitizes text via `Nabovarme::Push::format_push_message` (removing `↵`/newlines and raw snooze or detail URLs), derives a short `title`, sets `urgency` (`high` for active alarms, `normal` for recovery), and builds a `url` pointing to `/notifications.html` (including `alarm_id` and URL-encoded `key` for active alarms).
-- `Nabovarme::Push` normalizes phone numbers, uses `JSON::true`/`JSON::false` (avoiding invalid export lists), caps `actions` at 2, encrypts payloads (RFC 8188/8291), signs VAPID JWTs, and delivers to all matching `push_subscriptions` (pruning expired/revoked endpoints on 401/403/404/410).
+- `push_send` sanitizes text via `Nabovarme::Push::format_push_message` (removing `↵`/newlines and extracting/stripping `<...>` snooze or detail URLs), derives a short `title`, sets `urgency` (`high` for active alarms, `normal` for recovery), and keeps `url` pointing to `/notifications.html` (including `alarm_id` and URL-encoded `key` for active alarms).
+- When a `detail_url` is present, `push_send` includes it in the payload (`detail_url`) and adds a second `Details` action alongside `Notifications`.
+- `Nabovarme::Push` normalizes phone numbers, uses `JSON::true`/`JSON::false` (avoiding invalid export lists), keeps `alarm_id` normalized as a string for the Service Worker, parses raw `down_message`/`up_message` if `body` is missing, caps `actions` at 2, encrypts payloads (RFC 8188/8291), signs VAPID JWTs, and delivers to all matching `push_subscriptions` (pruning expired/revoked endpoints on 401/403/404/410).
 
 #### Step 3: History Logging (`push_messages`)
-- When at least one device receives a push notification, a record is inserted into `push_messages` (`phone`, `alarm_id`, `title`, `message`, `url`, `devices_reached`, `unix_time`). The notifications UI reads from this table rather than live push payloads.
+- When at least one device receives a push notification, a record is inserted into `push_messages` (`phone`, `alarm_id`, `title`, `message`, `url`, `devices_reached`, `unix_time`). The notifications UI reads from this table rather than live push payloads, while `url` continues to point to `/notifications.html`.
 
 ### 2. Notifications Page Rendering
 
-#### Step 1: Loading and Deduplication (`notifications.js` → `/api/notifications`)
-- Fetches notifications for the authenticated session (`credentials: 'include'`).
+#### Step 1: Loading, `detail_url` Resolution, and Deduplication (`notifications.js` → `/api/notifications`)
+- `Nabovarme::APINotifications` fetches notifications for the authenticated session (`credentials: 'include'`) joined with `alarms`.
+- Without modifying the database schema, `APINotifications` derives `detail_url` on-the-fly by expanding `$serial` and `$id` in `alarms.down_message` / `up_message`, parsing `<...>` URLs via `Nabovarme::Push::format_push_message`, caching results per request (`%detail_url_cache`), and falling back to `/detail.epl?serial=<serial>` when no `<...>` link is defined.
 - Deduplicates alarm notifications per meter/bucket (`serial` or `alarm_id` + `up`/`down`) so repeated dispatches for the same active event do not flood the list.
 - Supports highlighting via `alarm_id` and `key` query parameters and smoothly scrolls to the matching card.
 
 #### Step 2: Card Contents (`createRow`)
-- **Header bar:** Sanitized title (with a UI fallback that strips snooze URLs when the slider is active), timestamp, and delete button (plus swipe-to-delete).
-- **Body:** Sanitized message text; inline URLs in legacy messages are converted to `.notif-link-pill` elements (with snooze URLs hidden when the slider is active).
-- **Detail pill (`detailPill`):** Shown only when no inline pill is already present **and** `item.url` is a safe URL targeting `detail.epl` or `alarms_detail.epl`. Redundant `notifications.html` and `snooze.html` pills are not rendered as standalone action links on cards.
+- **Header bar:** Sanitized title (with a UI fallback that strips `<snooze.html>` URLs when the slider is active), timestamp, and delete button (plus swipe-to-delete).
+- **Body:** Sanitized message text; inline `<...>` URLs in legacy messages are converted to `.notif-link-pill` elements (with `<snooze.html>` URLs hidden when the slider is active).
+- **Detail pill (`detailPill`):** Checks `item.detail_url || item.url` and renders a standalone `.notif-link-pill` inside `.card-actions` when no inline pill is already present **and** the URL targets `detail.epl` or `alarms_detail.epl`. Redundant `notifications.html` and `snooze.html` pills are not rendered as standalone action links.
+- **Styling (`notifications.html`):** `.notif-link-pill` styles apply to both `.body` and `.card-actions` so detail pills render consistently as pill buttons.
 - **Snooze panel:** Shown only for active alarms (`alarm_state != 0` / not `up`) with a `snooze_auth_key` and `repeat > 0`. The slider uses logarithmic scaling up to 1 year, displays `default_snooze` with `(slide to set)` until adjusted, and calls `/api/snooze/<key>/<seconds>` on `change`.
 - **Status line:** Displays confirmation or error feedback after a snooze request.
 
@@ -345,11 +350,11 @@ Notification handling is split into two phases: **dispatch** (alarm evaluation i
 
 ## ✉️ SMS Templates
 
-In the `down_message` and `up_message` fields, you can use any of the above variables with `$` notation. For example:
+In the `down_message` and `up_message` fields, you can use any of the above variables with `$` notation. Enclose URLs in `<...>` so they are cleanly parsed for push notifications and UI pills. For example:
 
 ```text
-Alert: $serial has used $volume_day liters in the past 24 hours.
-Snooze link: https://example.com/snooze/$snooze_auth_key
+Alert: $serial has used $volume_day liters in the past 24 hours. <https://meterlogger.net/detail.epl?serial=$serial>
+Snooze link: <https://meterlogger.net/snooze.html?$snooze_auth_key>
 ```
 
 ---
