@@ -177,12 +177,13 @@ function formatMessageWithLinks(text, options = {}) {
 	let str = normalizeDisplayText(text);
 
 	if (hideSnoozeUrl) {
-		str = str.replace(/\s*\bSnooze\s*(?:<https?:\/\/\S*snooze\.html\S*?>|https?:\/\/\S*snooze\.html\S*?(?=\s|[.,;:!?)\]]|$))/gi, '');
-		str = str.replace(/\s*(?:<https?:\/\/\S*snooze\.html\S*?>|https?:\/\/\S*snooze\.html\S*?(?=\s|[.,;:!?)\]]|$))/gi, '');
+		str = str.replace(/\s*\bSnooze\s*<?https?:\/\/\S*snooze\.html\S*>?/gi, '');
+		str = str.replace(/\s*<?https?:\/\/\S*snooze\.html\S*>?/gi, '');
 	}
 
-	str = str.replace(/\s*\(\s*(?:<https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?>|https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?)\s*\)/gi, '');
-	str = str.replace(/\s*(?:<https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?>|https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?(?=\s|[.,;:!?)\]]|$))/gi, '');
+	str = str.replace(/\s*\(\s*<?https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*>?\s*\)/gi, '');
+	str = str.replace(/\s*<?https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*>?/gi, '');
+	str = str.replace(/\?serial=[A-Za-z0-9_-]+\)?(\?[A-Za-z0-9_-]+)?/gi, '');
 
 	const urlRegex = /<(https?:\/\/[^>]+|\/[A-Za-z0-9_./?=&%-]+)>/g;
 	let result = '';

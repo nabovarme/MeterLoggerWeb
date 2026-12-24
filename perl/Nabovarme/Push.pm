@@ -32,21 +32,26 @@ sub format_push_message {
 	my ($raw) = @_;
 	my $text = defined $raw ? $raw : '';
 
-	# Normalize stray newline markers
 	$text =~ s/↵+/ /g;
 	$text =~ s/[\r\n]+/ /g;
 
-	# Extract snooze URL (matched <...> or bare URL)
-	my ($snooze_url) = $text =~ m{(?:<(https?://\S*snooze\.html\S*?)>|(https?://\S*snooze\.html\S*?)(?=\s|[.,;:!?\]\)]|$))}i;
-	$text =~ s/\s*\bSnooze\s*(?:<https?:\/\/\S*snooze\.html\S*?>|https?:\/\/\S*snooze\.html\S*?(?=\s|[.,;:!?\]\)]|$))//gi;
-	$text =~ s/\s*(?:<https?:\/\/\S*snooze\.html\S*?>|https?:\/\/\S*snooze\.html\S*?(?=\s|[.,;:!?\]\)]|$))//gi;
+	my ($snooze_url) = $text =~ m{(https?://\S*snooze\.html\S*)}i;
+	if (defined $snooze_url) {
+		$snooze_url =~ s/[>\)\]]+$//;
+	}
 
-	# Extract primary detail/settings URL (matched <...>, (...), or bare URL)
-	my ($detail_url) = $text =~ m{(?:<(https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*?)>|\((https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*?)\)|(https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*?)(?=\s|[.,;:!?\]\)]|$))}i;
-	$text =~ s/\s*\(\s*(?:<https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?>|https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?)\s*\)//gi;
-	$text =~ s/\s*(?:<https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?>|https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*?(?=\s|[.,;:!?\]\)]|$))//gi;
+	my ($detail_url) = $text =~ m{(https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*)}i;
+	if (defined $detail_url) {
+		$detail_url =~ s/[>\)\]]+$//;
+	}
 
-	# Remove empty parentheses/brackets and stray whitespace/punctuation artifacts
+	# Fjern "Snooze <url>" / "Snooze url" og selve URL'erne
+	$text =~ s/\s*\bSnooze\s*<?https?:\/\/\S*snooze\.html\S*>?//gi;
+	$text =~ s/\s*<?https?:\/\/\S*snooze\.html\S*>?//gi;
+	$text =~ s/\s*\(\s*<?https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*>?\s*\)//gi;
+	$text =~ s/\s*<?https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*>?//gi;
+
+	# Ryd tomme parenteser/vinkelparenteser og whitespace
 	$text =~ s/\(\s*\)//g;
 	$text =~ s/<\s*>//g;
 	$text =~ s/\s+([.,;:!?])/$1/g;
