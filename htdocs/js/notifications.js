@@ -107,40 +107,29 @@ function normalizeDisplayText(text) {
 	return String(text || '').replace(/↵+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
-// UI-level fallback: strip snooze links when slider is active and turn remaining URLs into pills
+// UI-level fallback: strip <snooze.html> links when slider is active and turn <...> URLs into pills
 function formatMessageWithLinks(text, options = {}) {
 	const hideSnoozeUrl = options.hideSnoozeUrl !== false;
 	let str = normalizeDisplayText(text);
 
 	if (hideSnoozeUrl) {
-		str = str.replace(/\s*\bSnooze\s+\(?https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*\)?/gi, '');
-		str = str.replace(/\s*\(?https?:\/\/[^\s<>"']*snooze\.html[^\s<>"']*\)?/gi, '');
+		str = str.replace(/\s*\bSnooze\s+<https?:\/\/[^>]*snooze\.html[^>]*>/gi, '');
+		str = str.replace(/\s*<https?:\/\/[^>]*snooze\.html[^>]*>/gi, '');
 	}
 
-	const urlRegex = /(^|[\s(])(https?:\/\/[^\s<>"']+|\/[A-Za-z0-9_./?=&%-]+)/g;
+	const urlRegex = /<(https?:\/\/[^>]+|\/[A-Za-z0-9_./?=&%-]+)>/g;
 	let result = '';
 	let lastIndex = 0;
 	let match;
 
 	while ((match = urlRegex.exec(str)) !== null) {
-		const prefix = match[1] || '';
-		let candidate = match[2];
-		let trailing = '';
-
-		const punctMatch = candidate.match(/([.,;:!?)]+)$/);
-		if (punctMatch) {
-			trailing = punctMatch[1];
-			candidate = candidate.slice(0, -trailing.length);
-		}
-
-		result += escapeHtml(str.slice(lastIndex, match.index)) + escapeHtml(prefix);
-		result += renderLinkPill(candidate) || escapeHtml(candidate);
-		result += escapeHtml(trailing);
+		const candidate = match[1].trim();
+		result += escapeHtml(str.slice(lastIndex, match.index));
+		result += renderLinkPill(candidate) || escapeHtml(match[0]);
 		lastIndex = match.index + match[0].length;
 	}
 
 	result += escapeHtml(str.slice(lastIndex));
-	result = result.replace(/\(\s*(<a\s+class="notif-link-pill"[^>]*>details<\/a>)\s*\)/gi, '$1');
 	result = result.replace(/\(\s*\)|\bSnooze\s*\(\s*\)/gi, '');
 	return result.replace(/\s+([.,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }

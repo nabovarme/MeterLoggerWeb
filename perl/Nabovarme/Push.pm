@@ -27,7 +27,7 @@ sub normalize_urgency {
 	return $VALID_URGENCY{$val} ? $val : 'high';
 }
 
-# Parse raw down_message / up_message into clean push body and extracted URLs
+# Parse raw down_message / up_message into clean push body and extracted <...> URLs
 sub format_push_message {
 	my ($raw) = @_;
 	my $text = defined $raw ? $raw : '';
@@ -36,19 +36,18 @@ sub format_push_message {
 	$text =~ s/↵+/ /g;
 	$text =~ s/[\r\n]+/ /g;
 
-	# Extract snooze URL if present (handled via UI slider / action instead of raw text)
-	my ($snooze_url) = $text =~ m{\bSnooze\s+\(?(https?://\S*snooze\.html\S*)\)?}i;
-	$snooze_url ||= ($text =~ m{\(?(https?://\S*snooze\.html\S*)\)?}i)[0];
+	# Extract snooze URL enclosed in <...> (handled via UI slider / action instead of raw text)
+	my ($snooze_url) = $text =~ m{<(https?://[^>]*snooze\.html[^>]*)>}i;
+	$text =~ s/\s*\bSnooze\s+<https?:\/\/[^>]*snooze\.html[^>]*>//gi;
+	$text =~ s/\s*<https?:\/\/[^>]*snooze\.html[^>]*>//gi;
 
-	$text =~ s/\s*\bSnooze\s+\(?https?:\/\/\S*snooze\.html\S*\)?//gi;
-	$text =~ s/\s*\(?https?:\/\/\S*snooze\.html\S*\)?//gi;
+	# Extract primary detail/settings URL enclosed in <...>
+	my ($detail_url) = $text =~ m{<(https?://[^>]*(?:alarms_detail\.epl|detail\.epl)[^>]*)>}i;
+	$text =~ s/\s*<https?:\/\/[^>]*(?:alarms_detail\.epl|detail\.epl)[^>]*>//gi;
 
-	# Extract primary detail/settings URL if present
-	my ($detail_url) = $text =~ m{\(?(https?://\S*(?:alarms_detail\.epl|detail\.epl)\S*)\)?}i;
-	$text =~ s/\s*\(?https?:\/\/\S*(?:alarms_detail\.epl|detail\.epl)\S*\)?//gi;
-
-	# Remove empty parentheses and stray whitespace/punctuation artifacts
+	# Remove empty parentheses/brackets and stray whitespace/punctuation artifacts
 	$text =~ s/\(\s*\)//g;
+	$text =~ s/<\s*>//g;
 	$text =~ s/\s+([.,;:!?])/$1/g;
 	$text =~ s/\s{2,}/ /g;
 	$text =~ s/^\s+|\s+$//g;
