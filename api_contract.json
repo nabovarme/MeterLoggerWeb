@@ -1,0 +1,424 @@
+{
+  "version": "1.0-draft",
+  "auth_mode": "mod_perl_smsauth_interim",
+  "notes": [
+    "SMSAuth remains in Apache/mod_perl during initial migration.",
+    "Preserve PublicAccess (/api/ota_firmware), SnoozeAPIPath (/api/snooze), UserAdminAccess (/flasher, /api/rebuild, /api/rebuild_progress), and 503 Retry-After: 60.",
+    "Verify exact request/response schemas against running Apache/mod_perl handlers."
+  ],
+  "endpoints": [
+    {
+      "id": "session",
+      "apache_url": "/api/session",
+      "mojo_url": "/api/session",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "none"
+      }
+    },
+    {
+      "id": "login",
+      "apache_url": "/api/login",
+      "mojo_url": "/api/login",
+      "methods": [
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": false,
+        "admin_scope": "none"
+      }
+    },
+    {
+      "id": "sms_code",
+      "apache_url": "/api/sms_code",
+      "mojo_url": "/api/sms_code",
+      "methods": [
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": false,
+        "admin_scope": "none"
+      }
+    },
+    {
+      "id": "logout",
+      "apache_url": "/api/logout",
+      "mojo_url": "/api/logout",
+      "methods": [
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "none"
+      }
+    },
+    {
+      "id": "meters",
+      "apache_url": "/api/meters",
+      "mojo_url": "/api/meters",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "group_filtered"
+      }
+    },
+    {
+      "id": "meters_network_tree",
+      "apache_url": "/api/meters/network_tree",
+      "mojo_url": "/api/meters/network_tree",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "group_filtered"
+      }
+    },
+    {
+      "id": "account",
+      "apache_url": "/api/account",
+      "mojo_url": "/api/account/:serial",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "group_filtered"
+      }
+    },
+    {
+      "id": "data_acc",
+      "apache_url": "/api/data_acc",
+      "mojo_url": "/api/data_acc/:serial/:option",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "csv",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "group_filtered"
+      }
+    },
+    {
+      "id": "alarms",
+      "apache_url": "/api/alarms",
+      "mojo_url": "/api/alarms",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "meter_on_create"
+      }
+    },
+    {
+      "id": "alarm_detail",
+      "apache_url": "/api/alarm_detail",
+      "mojo_url": "/api/alarm_detail",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "DELETE"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "meter_on_mutation"
+      }
+    },
+    {
+      "id": "alarm_templates",
+      "apache_url": "/api/alarm_templates",
+      "mojo_url": "/api/alarm_templates",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "none"
+      }
+    },
+    {
+      "id": "snooze",
+      "apache_url": "/api/snooze",
+      "mojo_url": "/api/snooze/:auth_key[/:seconds]",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": false,
+        "exception": "SnoozeAPIPath"
+      }
+    },
+    {
+      "id": "payments_pending",
+      "apache_url": "/api/payments_pending",
+      "mojo_url": "/api/payments_pending",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "group_filtered"
+      }
+    },
+    {
+      "id": "wifi_pending",
+      "apache_url": "/api/wifi_pending",
+      "mojo_url": "/api/wifi_pending",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "group_filtered"
+      }
+    },
+    {
+      "id": "wifi_scan",
+      "apache_url": "/api/wifi_scan",
+      "mojo_url": "/api/wifi_scan/:serial",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "group_filtered"
+      }
+    },
+    {
+      "id": "wifi_scan_request",
+      "apache_url": "/api/wifi_scan_request",
+      "mojo_url": "/api/wifi_scan_request/:serial",
+      "methods": [
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "cookie_is_signed_in"
+      }
+    },
+    {
+      "id": "wifi_test",
+      "apache_url": "/api/wifi_test",
+      "mojo_url": "/api/wifi_test",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "meter_admin"
+      }
+    },
+    {
+      "id": "wifi_update",
+      "apache_url": "/api/wifi_update",
+      "mojo_url": "/api/wifi_update",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "meter_admin"
+      }
+    },
+    {
+      "id": "wifi_mesh_rssi",
+      "apache_url": "/api/wifi_mesh_rssi",
+      "mojo_url": "/api/wifi_mesh_rssi/:serial",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "group_filtered"
+      }
+    },
+    {
+      "id": "notifications",
+      "apache_url": "/api/notifications",
+      "mojo_url": "/api/notifications",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "user_cookie_phone"
+      }
+    },
+    {
+      "id": "notification_settings",
+      "apache_url": "/api/notification_settings",
+      "mojo_url": "/api/notification_settings",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "user_cookie_phone"
+      }
+    },
+    {
+      "id": "sms_sent",
+      "apache_url": "/api/sms_sent",
+      "mojo_url": "/api/sms_sent",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "phone_and_admin_groups"
+      }
+    },
+    {
+      "id": "rebuild",
+      "apache_url": "/api/rebuild",
+      "mojo_url": "/api/rebuild",
+      "methods": [
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "UserAdminAccess"
+      }
+    },
+    {
+      "id": "rebuild_progress",
+      "apache_url": "/api/rebuild_progress",
+      "mojo_url": "/api/rebuild_progress",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "UserAdminAccess"
+      }
+    },
+    {
+      "id": "ota_firmware",
+      "apache_url": "/api/ota_firmware",
+      "mojo_url": "/api/ota_firmware",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "binary_range",
+      "auth": {
+        "sms_login": false,
+        "exception": "PublicAccess"
+      }
+    },
+    {
+      "id": "vapid_key",
+      "apache_url": "/api/vapid_key",
+      "mojo_url": "/api/vapid_key",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "none"
+      }
+    },
+    {
+      "id": "subscribe_push",
+      "apache_url": "/api/subscribe_push",
+      "mojo_url": "/api/subscribe_push",
+      "methods": [
+        "POST"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "admin_scope": "user_cookie_phone"
+      }
+    },
+    {
+      "id": "status",
+      "apache_url": "/api/status",
+      "mojo_url": "/api/status",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "cache": "public, max-age=2",
+      "auth": {
+        "sms_login": true,
+        "proxy": "docker-proxy"
+      }
+    },
+    {
+      "id": "data_legacy",
+      "apache_url": "/data/*",
+      "mojo_url": "/data/*path",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "csv",
+      "auth": {
+        "sms_login": true,
+        "handler": "Nabovarme::Data"
+      }
+    },
+    {
+      "id": "qr_legacy",
+      "apache_url": "/qr/*",
+      "mojo_url": "/qr/*path",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "binary_or_html",
+      "auth": {
+        "sms_login": true,
+        "handler": "Nabovarme::QR"
+      }
+    },
+    {
+      "id": "network_data_legacy",
+      "apache_url": "/network_data/*",
+      "mojo_url": "/network_data/*path",
+      "methods": [
+        "GET"
+      ],
+      "response_type": "json",
+      "auth": {
+        "sms_login": true,
+        "handler": "Nabovarme::NetworkData"
+      }
+    }
+  ]
+}

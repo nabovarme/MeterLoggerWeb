@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { NAV_GROUPS, NAV_ITEMS } from '../navConfig';
+import { NAV_GROUPS, NAV_ITEMS } from '../../navConfig';
 
 export function ShellLayout({
 	session,
@@ -16,7 +16,9 @@ export function ShellLayout({
 		system: true,
 	});
 
-	const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || session.is_admin);
+	const safeSession = session || {};
+	const isAdmin = Boolean(safeSession.is_admin);
+	const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 	const tabbarItems = visibleItems.filter((item) => item.showInTabbar);
 
 	const toggleGroup = (id) => {
@@ -47,7 +49,7 @@ export function ShellLayout({
 	};
 
 	const renderGroups = (closeSheet = false, useSheetLabel = false) =>
-		NAV_GROUPS.filter((g) => !g.adminOnly || session.is_admin).map((group) => {
+		NAV_GROUPS.filter((g) => !g.adminOnly || isAdmin).map((group) => {
 			const items = visibleItems.filter((i) => i.group === group.id);
 			if (!items.length) return null;
 			const isOpen = openGroups[group.id] !== false;
@@ -72,6 +74,8 @@ export function ShellLayout({
 			);
 		});
 
+	const identityLabel = safeSession.phone || safeSession.username || 'Signed in';
+
 	return (
 		<div className="app-shell">
 			<aside className="sidebar">
@@ -82,19 +86,17 @@ export function ShellLayout({
 
 				<div className="session-chip">
 					<strong>
-						{session.authenticated
-							? `${session.is_admin ? 'Admin: ' : ''}${session.phone || session.username || 'Signed in'}`
+						{safeSession.authenticated
+							? `${isAdmin ? 'Admin: ' : ''}${identityLabel}`
 							: 'Admin: +45 12 34 56 78'}
 					</strong>
-					<span className="role-pill">
-						{session.is_admin ? 'Administrator' : 'User'}
-					</span>
+					<span className="role-pill">{isAdmin ? 'Administrator' : 'User'}</span>
 				</div>
 
 				<nav className="sidebar-groups">{renderGroups(false, false)}</nav>
 
 				<a className="nav-item logout-link" href="/logout">
-					Sign out
+					Log out
 				</a>
 			</aside>
 
@@ -105,8 +107,8 @@ export function ShellLayout({
 							<span className="brand-mark">⇄</span>
 							<span className="mobile-brand">Nabovarme</span>
 							<span className="mobile-chip">
-								{session.is_admin ? 'Admin: ' : ''}
-								{session.phone || '+45 12 34 56 78'}
+								{isAdmin ? 'Admin: ' : ''}
+								{safeSession.phone || '+45 12 34 56 78'}
 							</span>
 						</div>
 						<h1 className="page-title">
@@ -116,7 +118,7 @@ export function ShellLayout({
 						</h1>
 					</div>
 
-					{session.is_admin && onOpenNewAlarm && (
+					{isAdmin && onOpenNewAlarm && (
 						<button type="button" className="pill-btn" onClick={onOpenNewAlarm}>
 							+ Create alarm
 						</button>
@@ -158,7 +160,7 @@ export function ShellLayout({
 						<div className="sheet-groups">
 							{renderGroups(true, true)}
 							<a className="nav-item logout-link" href="/logout">
-								Sign out
+								Log out
 							</a>
 						</div>
 					</div>

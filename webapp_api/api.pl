@@ -3,14 +3,30 @@ use strict;
 use warnings;
 use utf8;
 
+use FindBin;
 use lib '/app/lib';
+use lib "$FindBin::Bin/services";
 
-use Mojolicious::Lite;
+use Mojolicious::Lite -signatures;
 use Mojo::JSON qw(false true);
 use Nabovarme::Db;
 
-sub _load_session {
-	my ($token) = @_;
+use SessionService;
+use MeterService;
+use AlarmService;
+use NotificationService;
+use NetworkService;
+use WiFiService;
+use PaymentService;
+use FirmwareService;
+
+hook before_render => sub ($c, $args) {
+	$c->res->headers->header('Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0');
+	$c->res->headers->header('Pragma'        => 'no-cache');
+	$c->res->headers->header('Expires'       => '0');
+};
+
+sub _load_session_from_db ($token) {
 	return (undef, 'unauthorized') unless defined $token && $token =~ /^[A-Za-z0-9_-]{16,128}$/;
 
 	my $dbh = Nabovarme::Db->my_connect;
@@ -63,46 +79,64 @@ sub _load_session {
 	}, undef);
 }
 
-hook before_render => sub {
-	my ($c, $args) = @_;
-	$c->res->headers->header('Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0');
-	$c->res->headers->header('Pragma'        => 'no-cache');
-	$c->res->headers->header('Expires'       => '0');
-};
-
-get '/api/session' => sub {
-	my ($c) = @_;
+helper load_session => sub ($c) {
 	my $token = $c->cookie('auth_token');
+	my ($session, $err) = _load_session_from_db($token);
 
-	my ($session, $err) = _load_session($token);
 	unless ($session) {
 		if (($err // '') eq 'db_unavailable' || ($err // '') eq 'db_error') {
-			$c->res->headers->header('Retry-After' => '60');
-			return $c->render(
-				status => 503,
-				json   => { authenticated => false, error => 'service_unavailable' },
-			);
+			return (undef, 503, 'service_unavailable');
 		}
-		return $c->render(
-			status => 401,
-			json   => { authenticated => false, error => 'unauthorized' },
-		);
+		return (undef, 401, 'unauthorized');
 	}
 
-	return $c->render(
-		status => 200,
-		json   => {
-			authenticated => true,
-			is_admin      => $session->{is_admin} ? true : false,
-			phone         => $session->{phone},
-			username      => $session->{username},
-			admin_groups  => $session->{admin_groups},
-		},
-	);
+	return ($session, 200, undef);
 };
 
-any '/api/session' => sub {
-	my ($c) = @_;
+# Public & exception routes registered outside the SMS-login guard
+get '/api/ota_firmware' => sub ($c) {
+	$c->render(status => 501, text => 'TODO: wire APIOtaFirmware service');
+};
+
+any [qw(GET POST)] => '/api/snooze/:auth_key' => sub ($c) {
+	$c->render(status => 501, json => { success => false, error => 'not_implemented' });
+};
+
+any [qw(GET POST)] => '/api/snooze/:auth_key/:seconds' => sub ($c) {
+	$c->render(status => 501, json => { success => false, error => 'not_implemented' });
+};
+
+# Global /api guard (matches Apache SMSAuth DB failure 503 + Retry-After: 60)
+under '/api' => sub ($c) {
+	my $path = $c->req->url->path->to_string;
+	return 1 if $path eq '/api/ota_firmware' || $path =~ m{^/api/snooze(?:/|$)};
+
+	my ($session, $status, $err) = $c->load_session;
+	unless ($session) {
+		$c->res->headers->header('Retry-After' => '60') if $status == 503;
+		$c->render(
+			status => $status,
+			json   => { authenticated => false, success => false, error => $err },
+		);
+		return undef;
+	}
+
+	$c->stash(session => $session);
+	return 1;
+};
+
+# Load modular route files (note: routes inside routes/*.pl should use `app->routes` or `$r` passed in)
+for my $route_file (sort glob "$FindBin::Bin/routes/*.pl") {
+	my $code = do {
+		open my $fh, '<:encoding(UTF-8)', $route_file or die "Cannot open $route_file: $!";
+		local $/;
+		<$fh>;
+	};
+	my $sub = eval "sub { my (\$app) = \@_; $code }" or die "Failed compiling $route_file: $@";
+	$sub->(app);
+}
+
+any '/api/session' => sub ($c) {
 	$c->res->headers->header('Allow' => 'GET, HEAD');
 	return $c->render(status => 405, json => { error => 'method_not_allowed' });
 };

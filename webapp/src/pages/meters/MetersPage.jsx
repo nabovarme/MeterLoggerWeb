@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { api } from '../api';
+import { apiRequest } from '../../api/client';
 
 const FALLBACK_GROUPS = [
 	{
@@ -24,7 +24,7 @@ const FALLBACK_GROUPS = [
 	},
 ];
 
-export function MetersPage({ unreadNotifications = 0, onOpenNotifications }) {
+export default function MetersPage({ unreadNotifications = 0, onOpenNotifications }) {
 	const [groups, setGroups] = useState([]);
 	const [query, setQuery] = useState('');
 	const [filterMode, setFilterMode] = useState('all'); // all | alert | valve
@@ -32,13 +32,21 @@ export function MetersPage({ unreadNotifications = 0, onOpenNotifications }) {
 	const [error, setError] = useState(null);
 
 	useEffect(() => {
-		api
-			.getMeters()
-			.then((data) => setGroups(Array.isArray(data) && data.length ? data : FALLBACK_GROUPS))
+		let active = true;
+		apiRequest('/api/meters', { responseType: 'json' })
+			.then((data) => {
+				if (!active) return;
+				const list = Array.isArray(data) ? data : data?.groups || [];
+				setGroups(list.length ? list : FALLBACK_GROUPS);
+			})
 			.catch((err) => {
-				setError(err instanceof Error ? err.message : 'Using sample data until /api/meters is ready');
+				if (!active) return;
+				setError(err instanceof Error ? err.message : 'Could not load meters');
 				setGroups(FALLBACK_GROUPS);
 			});
+		return () => {
+			active = false;
+		};
 	}, []);
 
 	const q = query.trim().toLowerCase();
