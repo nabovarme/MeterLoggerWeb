@@ -5,8 +5,94 @@ html, body {
 	padding: 0;
 	font-family: Verdana, Geneva, sans-serif;
 	font-size: 100%;
-	overflow-x: hidden; /* Prevent horizontal scroll */
+	overflow-x: hidden;
 	overflow-y: visible;
+}
+
+.alarms-page {
+	max-width: 1120px;
+	margin: 0 auto;
+	padding: 16px 16px 96px;
+}
+
+.alarms-header {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-bottom: 16px;
+}
+
+.alarms-header-top {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+}
+
+.alarms-header-top h1 {
+	margin: 0;
+	font-size: 26px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
+.alarms-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+}
+
+.native-btn {
+	appearance: none;
+	border: 1px solid #cfd6df;
+	background: #fff;
+	color: #1f2937;
+	border-radius: 10px;
+	padding: 9px 14px;
+	font-size: 14px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.native-btn:hover {
+	background: #f3f4f6;
+}
+
+.native-btn-primary {
+	background: #007aff;
+	border-color: #007aff;
+	color: #fff;
+}
+
+.native-btn-primary:hover {
+	background: #0062cc;
+}
+
+.native-btn-danger {
+	background: #dc3545;
+	border-color: #dc3545;
+	color: #fff;
+}
+
+.native-btn-danger:hover {
+	background: #b02a37;
+}
+
+.alarm-banner {
+	margin-bottom: 14px;
+	padding: 10px 14px;
+	border-radius: 10px;
+	background: #fef7e0;
+	border: 1px solid #f3d27a;
+	color: #3f2d06;
+	font-size: 14px;
+}
+
+.alarm-banner.hidden,
+.alarm-overlay.hidden {
+	display: none;
 }
 
 /* Group header (e.g., site or area name) */
@@ -21,20 +107,17 @@ html, body {
 }
 
 /* --- VIRTUALIZATION CONTAINER --- */
-/* Groups the title and table so Safari can drop both from memory when scrolled off-screen */
 .alarm-serial-block {
 	content-visibility: auto;
-	contain-intrinsic-size: 200px; /* Estimates height to prevent scrollbar jumping */
+	contain-intrinsic-size: 200px;
 }
 
-/* Disable content-visibility on iOS to prevent jumpy rendering during scroll */
 @supports (-webkit-touch-callout: none) {
 	.alarm-serial-block {
 		content-visibility: visible;
 	}
 }
 
-/* Info row shown above each set of alarms per serial */
 .alarm-info {
 	font-size: 1em;
 	font-weight: bold;
@@ -45,34 +128,30 @@ html, body {
 	margin-top: 1em;
 }
 
-/* Shared wrapper for alarm table layout */
 .alarm-table-wrapper {
 	width: 100%;
-	overflow-x: auto; /* Enables horizontal scroll */
+	overflow-x: auto;
 	margin: 0;
 	padding: 0;
 	box-sizing: border-box;
-
-	/* --- IOS SAFARI ZOOM CRASH FIXES --- */
-	-webkit-overflow-scrolling: touch; /* Hardware acceleration for smooth scrolling */
+	-webkit-overflow-scrolling: touch;
 }
 
-/* Shared layout grid for headers and alarm rows */
 .alarm-columns,
 .alarm-row {
 	display: grid;
 	grid-template-columns:
-		minmax(40px, 60px) 	 	/* ID */
-		minmax(145px, 190px) 	 	/* Alarm receiver - Increased min-width to perfectly fit "+45 XX XX XX XX" */
-		minmax(120px, 1.2fr) 	 	/* Condition */
-		minmax(80px, 120px) 	 	/* Repeating */
-		minmax(80px, 120px) 	 	/* Snoozed */
-		minmax(110px, 150px) 	 	/* Active window (From → To) */
-		minmax(100px, 1fr); 	 	/* Comment */
+		minmax(40px, 60px)
+		minmax(145px, 190px)
+		minmax(120px, 1.2fr)
+		minmax(80px, 120px)
+		minmax(80px, 120px)
+		minmax(110px, 150px)
+		minmax(100px, 1fr);
 	gap: 6px;
 	padding: 6px;
 	width: 100%;
-	min-width: 750px; 	 	 	/* Bumped up slightly to accommodate the wider phone column layout safely */
+	min-width: 750px;
 	box-sizing: border-box;
 	margin: 0;
 }
@@ -85,7 +164,6 @@ html, body {
 	background: #fff;
 }
 
-/* Zebra stripes */
 .alarm-row:nth-child(even) {
 	background: #EEE;
 }
@@ -94,23 +172,19 @@ html, body {
 	background: #e0e0e0;
 }
 
-/* Highlight active alarms with red background */
 .alarm-active {
 	background-color: #ffe0e0 !important;
 }
 
-/* Grayed-out styling for disabled alarms */
 .alarm-disabled {
 	color: #9c9c9c;
 }
 
-/* Prevent text from overflowing cells */
 .alarm-row > div {
 	word-break: break-word;
 	overflow-wrap: break-word;
 }
 
-/* Condition text styling */
 .condition {
 	font-family: Consolas, monospace;
 	font-size: small;
@@ -125,10 +199,9 @@ html, body {
 	color: #ff0000;
 }
 
-/* Keyboard focus styling for links inside alarm rows/info */
 .alarm-row a:focus,
 .alarm-info a:focus {
-	outline: auto; /* use default focus style */
+	outline: auto;
 }
 
 /* Floating search bar at the bottom */
@@ -145,25 +218,222 @@ html, body {
 	align-items: center;
 	justify-content: center;
 	gap: 10px;
-
-	/* --- IOS SAFARI ZOOM CRASH FIX --- */
-	transform: translateZ(0); /* Locks the fixed search bar to its own GPU layer so it survives zooming */
+	transform: translateZ(0);
 }
 
-/* Search input field */
 #alarmSearchContainer input[type="search"] {
 	font-size: 1.2em;
 	padding: 10px;
 	width: 100%;
 	max-width: 400px;
 	box-sizing: border-box;
+	border: 1px solid #cfd6df;
+	border-radius: 10px;
+	background: #fff;
 }
 
-/* Label and checkbox for "Active alarms" */
 #alarmSearchContainer label {
 	user-select: none;
 	font-size: 1em;
 	display: flex;
 	align-items: center;
 	gap: 5px;
+}
+
+/* Shared Overlay */
+.alarm-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 10000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+	background: rgba(15, 23, 42, 0.42);
+	backdrop-filter: blur(4px);
+}
+
+.alarm-overlay-sheet {
+	width: 100%;
+	max-width: 640px;
+	max-height: 88vh;
+	display: flex;
+	flex-direction: column;
+	background: #fff;
+	border-radius: 14px;
+	box-shadow: 0 22px 60px rgba(15, 23, 42, 0.25);
+	overflow: hidden;
+}
+
+.alarm-overlay-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 12px;
+	padding: 16px 20px;
+	border-bottom: 1px solid #e5e7eb;
+	background: #fafafa;
+}
+
+.alarm-overlay-header h2 {
+	margin: 0;
+	font-size: 18px;
+}
+
+.alarm-overlay-subtitle {
+	font-size: 13px;
+	color: #6b7280;
+	margin-top: 2px;
+}
+
+.overlay-close-btn {
+	border: none;
+	background: transparent;
+	font-size: 24px;
+	line-height: 1;
+	color: #4b5563;
+	cursor: pointer;
+	padding: 2px 6px;
+	border-radius: 8px;
+}
+
+.overlay-close-btn:hover {
+	background: #e5e7eb;
+}
+
+.alarm-overlay-body {
+	padding: 16px 20px 20px;
+	overflow-y: auto;
+}
+
+.form-field {
+	margin-top: 14px;
+}
+
+.form-field label,
+.inline-check {
+	display: block;
+	font-weight: 600;
+	font-size: 13px;
+	margin-bottom: 6px;
+}
+
+.inline-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.alarm-overlay-body input[type="text"],
+.alarm-overlay-body input[type="number"],
+.alarm-overlay-body input[type="time"],
+.alarm-overlay-body select,
+.alarm-overlay-body textarea {
+	width: 100%;
+	box-sizing: border-box;
+	border: 1px solid #cfd6df;
+	border-radius: 8px;
+	padding: 9px 11px;
+	font-size: 14px;
+	font-family: inherit;
+	background: #fff;
+}
+
+.label-hint {
+	font-weight: normal;
+	font-size: 12px;
+	color: #6b7280;
+	margin-top: 4px;
+}
+
+.label-red-border {
+	border: 2px solid #dc3545 !important;
+}
+
+.window-row,
+.channels-group,
+.form-grid-2 {
+	display: grid;
+	gap: 12px;
+}
+
+.window-row {
+	grid-template-columns: 1fr auto 1fr;
+	align-items: center;
+}
+
+.channels-group {
+	grid-template-columns: repeat(2, max-content);
+}
+
+.form-grid-2 {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.condition-field-wrap {
+	position: relative;
+}
+
+.condition-popup {
+	position: absolute;
+	display: none;
+	background: #fff;
+	border: 1px solid #cbd5e1;
+	border-radius: 8px;
+	box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+	z-index: 2100;
+	max-width: 340px;
+}
+
+.popup-item {
+	padding: 8px 12px;
+	cursor: pointer;
+	border-bottom: 1px solid #eee;
+}
+
+.popup-item:last-child {
+	border-bottom: none;
+}
+
+.popup-item:hover {
+	background: #f5f5f5;
+}
+
+.popup-label {
+	font-weight: 600;
+}
+
+.status-msg {
+	padding: 8px 12px;
+	margin: 12px 20px 0;
+	border-radius: 6px;
+	font-size: 13px;
+}
+
+.status-success {
+	background: #d4edda;
+	color: #155724;
+}
+
+.status-error {
+	background: #f8d7da;
+	color: #721c24;
+}
+
+.alarm-overlay-footer {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	margin-top: 20px;
+	padding-top: 14px;
+	border-top: 1px solid #e5e7eb;
+}
+
+.footer-right-actions {
+	display: flex;
+	gap: 8px;
+	margin-left: auto;
 }

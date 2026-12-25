@@ -25,56 +25,148 @@
 
 <script src="/js/alarms.js" defer></script>
 
-<!-- Floating Search UI -->
-<div id="alarmSearchContainer">
-	<input
-		type="search"
-		id="alarmSearch"
-		placeholder="Search alarms..."
-		style="font-size: 1.2em; padding: 10px; width: 100%; max-width: 400px; box-sizing: border-box;"
-	/>
-	<label style="user-select:none; font-size: 1em; display: flex; align-items: center; gap: 5px;">
-		<input type="checkbox" id="activeAlarms" />
-		Active alarms
-	</label>
+<div class="alarms-page">
+	<header class="alarms-header">
+		<div class="alarms-header-top">
+			<h1>Alarms</h1>
+			<button type="button" id="addAlarmBtn" class="native-btn native-btn-primary">+ Add alarm</button>
+		</div>
+
+		<div id="alarmSearchContainer" class="alarms-toolbar">
+			<input
+				type="search"
+				id="alarmSearch"
+				placeholder="Search alarms..."
+			/>
+			<label class="active-filter-label">
+				<input type="checkbox" id="activeAlarms" />
+				Active alarms
+			</label>
+		</div>
+	</header>
+
+	<div id="alarmStatusBanner" class="alarm-banner hidden" role="status" aria-live="polite"></div>
+
+	<!-- Dynamic alarm content -->
+	<div id="alarmContainer"></div>
+	<div style="height: 100px;"></div>
 </div>
 
-<div style="margin: 12px 0;">
-	<button type="button" id="addAlarmBtn" style="padding:8px 14px; cursor:pointer;">+ Add alarm</button>
-</div>
-
-<div id="addAlarmModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:2000; align-items:center; justify-content:center;">
-	<div style="background:#fff; padding:20px; border-radius:8px; max-width:480px; width:92%; box-sizing:border-box;">
-		<h2 style="margin-top:0;">New alarm</h2>
-		<form id="addAlarmForm">
-			<label style="display:block; margin-top:10px;">Serial
-				<input type="text" id="newSerial" required placeholder="e.g. 12345678" style="width:100%; padding:8px; box-sizing:border-box;">
-			</label>
-			<label style="display:block; margin-top:10px;">Condition
-				<textarea id="newCondition" required placeholder="e.g. $flow < 2" style="width:100%; padding:8px; min-height:64px; box-sizing:border-box;"></textarea>
-			</label>
-			<label style="display:block; margin-top:10px;">Alarm receiver (SMS)
-				<input type="text" id="newSms" placeholder="+45..." style="width:100%; padding:8px; box-sizing:border-box;">
-			</label>
-			<div style="display:flex; gap:14px; margin-top:10px;">
-				<label><input type="checkbox" id="newEnabled" checked> Enabled</label>
-				<label><input type="checkbox" id="newSmsEnabled" checked> SMS</label>
-				<label><input type="checkbox" id="newPushEnabled"> Web Push</label>
+<!-- Shared Overlay for Create & Edit (_details) -->
+<div id="alarmOverlay" class="alarm-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="alarmOverlayTitle">
+	<div class="alarm-overlay-sheet">
+		<div class="alarm-overlay-header">
+			<div>
+				<h2 id="alarmOverlayTitle">New alarm</h2>
+				<div id="alarmOverlaySubtitle" class="alarm-overlay-subtitle"></div>
 			</div>
-			<label style="display:block; margin-top:10px;">Comment
-				<input type="text" id="newComment" style="width:100%; padding:8px; box-sizing:border-box;">
+			<button type="button" id="closeAlarmOverlayBtn" class="overlay-close-btn" aria-label="Close">&times;</button>
+		</div>
+
+		<div id="overlayStatusMsg" class="status-msg" style="display:none;"></div>
+
+		<form id="alarmOverlayForm" class="alarm-overlay-body">
+			<input type="hidden" id="overlayAlarmId">
+
+			<div id="overlaySerialGroup" class="form-field">
+				<label for="overlaySerialSelect">Meter serial</label>
+				<select id="overlaySerialSelect" required>
+					<option value="">Loading serials...</option>
+				</select>
+			</div>
+
+			<label class="inline-check">
+				<input type="checkbox" id="overlayEnabled" checked>
+				Enabled
 			</label>
-			<div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
-				<button type="button" id="cancelAddAlarmBtn">Cancel</button>
-				<button type="submit">Create</button>
+
+			<div id="overlayAutoSection" class="form-field" style="display:none;">
+				<label class="inline-check">
+					<input type="checkbox" id="overlayIgnoreAutoUpdate">
+					Manual override
+				</label>
+				<div id="overlayIgnoreAutoHint" class="label-hint"></div>
+			</div>
+
+			<div class="form-field">
+				<label for="overlaySmsNotification">Alarm receiver</label>
+				<textarea id="overlaySmsNotification" rows="2" placeholder="+45..."></textarea>
+			</div>
+
+			<div class="form-field">
+				<label>Send via</label>
+				<div class="channels-group">
+					<label class="inline-check">
+						<input type="checkbox" id="overlaySmsEnabled" checked>
+						SMS
+					</label>
+					<label class="inline-check">
+						<input type="checkbox" id="overlayPushEnabled">
+						Web Push
+					</label>
+				</div>
+			</div>
+
+			<div class="form-field condition-field-wrap">
+				<label for="overlayCondition">
+					Condition
+					<span class="label-hint">(type '@' to show template conditions)</span>
+				</label>
+				<textarea id="overlayCondition" rows="3" required placeholder="e.g. $flow < 2"></textarea>
+				<div id="overlayConditionPopup" class="condition-popup"></div>
+			</div>
+
+			<div class="form-field">
+				<label>Active Window</label>
+				<div class="window-row">
+					<input type="time" id="overlayActiveFrom">
+					<span>→</span>
+					<input type="time" id="overlayActiveTo">
+				</div>
+				<div class="label-hint">Leave both empty for always active. Supports overnight windows (e.g. 22:00 → 06:00).</div>
+			</div>
+
+			<div class="form-field">
+				<label for="overlayTimezone">Timezone</label>
+				<input type="text" id="overlayTimezone" value="Europe/Copenhagen">
+			</div>
+
+			<div class="form-grid-2">
+				<div class="form-field">
+					<label for="overlayRepeat">Repeating (sec)</label>
+					<input type="number" id="overlayRepeat" min="0" value="0">
+					<div id="overlayNextAlarmHint" class="label-hint" style="display:none;"></div>
+				</div>
+				<div class="form-field">
+					<label for="overlayDefaultSnooze">Default snooze (sec)</label>
+					<input type="number" id="overlayDefaultSnooze" min="0" value="1800">
+				</div>
+			</div>
+
+			<div class="form-field">
+				<label for="overlayUpMessage">Up Message</label>
+				<textarea id="overlayUpMessage" rows="2"></textarea>
+			</div>
+
+			<div class="form-field">
+				<label for="overlayDownMessage">Down Message</label>
+				<textarea id="overlayDownMessage" rows="2"></textarea>
+			</div>
+
+			<div class="form-field">
+				<label for="overlayComment">Comment</label>
+				<textarea id="overlayComment" rows="2"></textarea>
+			</div>
+
+			<div class="alarm-overlay-footer">
+				<button type="button" id="overlayDeleteBtn" class="native-btn native-btn-danger" style="display:none;">Delete alarm</button>
+				<div class="footer-right-actions">
+					<button type="button" id="cancelAlarmOverlayBtn" class="native-btn">Cancel</button>
+					<button type="submit" id="overlaySubmitBtn" class="native-btn native-btn-primary">Create alarm</button>
+				</div>
 			</div>
 		</form>
-		<div id="addAlarmError" style="color:#721c24; margin-top:10px; display:none;"></div>
 	</div>
 </div>
-
-<!-- Dynamic alarm content -->
-<div id="alarmContainer"></div>
-<div style="height: 100px;"></div>
 </body>
 </html>
