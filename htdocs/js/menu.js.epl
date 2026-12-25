@@ -28,8 +28,10 @@ const menuItems = [
 	{ text: "Payments pending", href: "/payments_pending.html" },
 	{ text: "Messages sent", href: "/sms_sent.html" },
 [$ if ($is_admin)$]
-	{ text: "Alarms", href: "/alarms.html" },
 	{ text: "Notifications", href: "/notifications.html" },
+[$ endif $]
+[$ if ($is_admin)$]
+	{ text: "Alarms", href: "/alarms.html" },
 [$ endif $]
 	{ text: "Wi-Fi pending", href: "/wifi_pending.html" },
 [$ if ($is_admin)$]
