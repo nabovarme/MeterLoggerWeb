@@ -400,10 +400,17 @@ async function loadNotifications() {
 		latestFetchedItems = data.notifications || [];
 
 		const visibleIds = new Set(latestFetchedItems.map(item => String(item.id)));
+		const visibleAlarmIds = new Set(
+			latestFetchedItems
+				.map(item => item.alarm_id)
+				.filter(v => v !== undefined && v !== null && v !== '')
+				.map(String)
+		);
 		renderNotificationsList();
 
 		const hasDeepLinkTarget = Boolean(highlightAlarmId || highlightNotifId);
 		const clickedIdPresent = Boolean(highlightNotifId && visibleIds.has(String(highlightNotifId)));
+		const alarmPresentInList = Boolean(highlightAlarmId && visibleAlarmIds.has(String(highlightAlarmId)));
 
 		if (hasDeepLinkTarget && data.alarm_not_found) {
 			showDeletedAlarmNotice('That alarm was already deleted');
@@ -413,6 +420,9 @@ async function loadNotifications() {
 			clearDeepLinkParams();
 		} else if (highlightNotifId && !clickedIdPresent && !data.notification_not_found) {
 			showDeletedAlarmNotice('Showing the latest notification for this alarm');
+			clearDeepLinkParams();
+		} else if (highlightAlarmId && !alarmPresentInList) {
+			showDeletedAlarmNotice('That alarm is not in the active notifications list');
 			clearDeepLinkParams();
 		}
 	} catch (err) {
