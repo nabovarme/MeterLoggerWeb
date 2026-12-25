@@ -183,27 +183,13 @@ h1 {
 	transition: opacity 0.2s ease;
 }
 
-.right-actions {
+.edit-action,
+.delete-action {
 	position: absolute;
 	top: 0;
 	bottom: 0;
-	left: 0;
-	display: flex;
-	width: auto;
-	max-width: 100%;
-	opacity: 0;
-	visibility: hidden;
-	pointer-events: none;
-	transition: opacity 0.15s ease, visibility 0.15s ease;
-	z-index: 1;
-}
-
-.edit-action,
-.history-action,
-.delete-action {
 	display: flex;
 	align-items: center;
-	justify-content: center;
 	color: #fff;
 	font-weight: 600;
 	font-size: 13px;
@@ -214,35 +200,6 @@ h1 {
 	-webkit-user-select: none;
 	user-select: none;
 	touch-action: manipulation;
-	padding: 0 14px;
-}
-
-.edit-action {
-	min-width: 104px;
-	background: var(--accent);
-}
-
-.edit-action:hover {
-	background: var(--accent-hover);
-}
-
-.history-action {
-	min-width: 104px;
-	background: var(--info);
-}
-
-.history-action:hover {
-	background: var(--info-hover);
-}
-
-.delete-action {
-	position: absolute;
-	top: 0;
-	bottom: 0;
-	right: 0;
-	min-width: 104px;
-	padding: 0 18px;
-	background: var(--danger);
 	opacity: 0;
 	visibility: hidden;
 	pointer-events: none;
@@ -250,13 +207,31 @@ h1 {
 	z-index: 1;
 }
 
+.edit-action {
+	left: 0;
+	min-width: 112px;
+	padding: 0 22px;
+	background: var(--accent);
+	justify-content: flex-start;
+}
+
+.edit-action:hover {
+	background: var(--accent-hover);
+}
+
+.delete-action {
+	right: 0;
+	min-width: 104px;
+	padding: 0 20px;
+	background: var(--danger);
+	justify-content: flex-end;
+}
+
 .delete-action:hover {
 	background: var(--danger-hover);
 }
 
-.swipe-row.swipe-right .right-actions,
-.swipe-row.swipe-right .right-actions .edit-action,
-.swipe-row.swipe-right .right-actions .history-action,
+.swipe-row.swipe-right .edit-action,
 .swipe-row.swipe-left .delete-action {
 	opacity: 1;
 	visibility: visible;

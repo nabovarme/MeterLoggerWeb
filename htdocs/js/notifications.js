@@ -23,7 +23,7 @@ function closeAllDrawers(exceptRow = null) {
 				card.style.transition = 'transform 0.2s ease';
 				card.style.transform = 'translateX(0)';
 			}
-			row.querySelectorAll('.edit-action, .history-action, .delete-action').forEach(btn => {
+			row.querySelectorAll('.edit-action, .delete-action').forEach(btn => {
 				btn.dataset.armed = '0';
 			});
 		}
@@ -297,7 +297,7 @@ function bindActionTap(el, handler) {
 		if (now - lastHandled < 350) return;
 
 		const row = el.closest('.swipe-row');
-		const isOpenForSide = el.classList.contains('edit-action') || el.classList.contains('history-action')
+		const isOpenForSide = el.classList.contains('edit-action')
 			? Boolean(row && row.classList.contains('swipe-right'))
 			: Boolean(row && row.classList.contains('swipe-left'));
 
@@ -335,12 +335,6 @@ function syncRowExpansion(row, bucketKey, olderCount) {
 	if (cardHistoryBtn) {
 		cardHistoryBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
 		cardHistoryBtn.textContent = isExpanded ? 'Hide all' : 'Show all';
-	}
-
-	const historyAction = row.querySelector('.history-action');
-	if (historyAction) {
-		historyAction.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
-		historyAction.textContent = isExpanded ? 'Hide all' : 'Show all';
 	}
 }
 
@@ -451,48 +445,28 @@ function createRow(item) {
 	const olderItems = item._olderItems || [];
 	const hasHistory = olderItems.length > 0;
 	const bucketKey = item._bucketKey || getMeterBucketKey(item);
-	const hasRightActions = hasAlarmId || hasHistory;
 
 	const row = document.createElement('div');
 	row.className = 'swipe-row' + (hasHistory ? ' has-history' : '');
 	row.dataset.bucketKey = bucketKey;
 
-	const rightActions = hasRightActions ? document.createElement('div') : null;
-	if (rightActions) {
-		rightActions.className = 'right-actions';
-
-		if (hasAlarmId) {
-			const editAction = document.createElement('div');
-			editAction.className = 'edit-action';
-			editAction.textContent = 'Edit alarm';
-			editAction.dataset.armed = '0';
-			bindActionTap(editAction, () => {
-				const targetUrl = `/alarms_detail.html?id=${encodeURIComponent(item.alarm_id)}`;
-				try {
-					if (window.top && window.top !== window) {
-						window.top.location.href = targetUrl;
-						return;
-					}
-				} catch (err) {
-					// Fallback if cross-origin prevents accessing window.top
+	const editAction = hasAlarmId ? document.createElement('div') : null;
+	if (editAction) {
+		editAction.className = 'edit-action';
+		editAction.textContent = 'Edit alarm';
+		editAction.dataset.armed = '0';
+		bindActionTap(editAction, () => {
+			const targetUrl = `/alarms_detail.html?id=${encodeURIComponent(item.alarm_id)}`;
+			try {
+				if (window.top && window.top !== window) {
+					window.top.location.href = targetUrl;
+					return;
 				}
-				window.location.href = targetUrl;
-			});
-			rightActions.appendChild(editAction);
-		}
-
-		if (hasHistory) {
-			const historyAction = document.createElement('div');
-			historyAction.className = 'history-action';
-			historyAction.textContent = 'Show all';
-			historyAction.setAttribute('role', 'button');
-			historyAction.setAttribute('aria-expanded', 'false');
-			historyAction.dataset.armed = '0';
-			bindActionTap(historyAction, () => {
-				toggleBucketAccordion(row, bucketKey, olderItems.length);
-			});
-			rightActions.appendChild(historyAction);
-		}
+			} catch (err) {
+				// Fallback if cross-origin prevents accessing window.top
+			}
+			window.location.href = targetUrl;
+		});
 	}
 
 	const del = document.createElement('div');
@@ -640,11 +614,8 @@ function createRow(item) {
 	}
 	collapse.appendChild(collapseInner);
 
-	attachSwipe(row, card, () => dismissBucket(item, row), {
-		canEdit: hasAlarmId,
-		canHistory: hasHistory
-	});
-	if (rightActions) row.appendChild(rightActions);
+	attachSwipe(row, card, () => dismissBucket(item, row), { canEdit: hasAlarmId });
+	if (editAction) row.appendChild(editAction);
 	row.appendChild(del);
 	row.appendChild(card);
 	row.appendChild(collapse);
@@ -731,12 +702,10 @@ async function dismissAll() {
 
 function attachSwipe(row, card, onFullSwipe, options = {}) {
 	const canEdit = Boolean(options.canEdit);
-	const canHistory = Boolean(options.canHistory);
-	const canRightSwipe = canEdit || canHistory;
 	const leftDrawerWidth = 104;
-	const rightDrawerWidth = (canEdit && canHistory) ? 204 : 124;
+	const rightDrawerWidth = 124;
 	const maxLeftSwipe = -170;
-	const maxRightSwipe = canRightSwipe ? 260 : 0;
+	const maxRightSwipe = canEdit ? 170 : 0;
 
 	let startX = 0;
 	let currentX = 0;
@@ -749,14 +718,11 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	let wheelOffset = 0;
 	let wheelSettleTimer = null;
 
-	const rightActions = row.querySelector('.right-actions');
-	const actionButtons = Array.from(row.querySelectorAll('.edit-action, .history-action'));
+	const editAction = row.querySelector('.edit-action');
 	const del = row.querySelector('.delete-action');
 
 	const setDrawerState = (dir) => {
-		actionButtons.forEach(btn => {
-			btn.dataset.armed = dir === 'right' ? '1' : '0';
-		});
+		if (editAction) editAction.dataset.armed = dir === 'right' ? '1' : '0';
 		if (del) del.dataset.armed = dir === 'left' ? '1' : '0';
 		row.classList.toggle('swiping', dir !== 'none');
 		row.classList.toggle('swipe-left', dir === 'left');
@@ -765,7 +731,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 
 	const snapRightOpen = () => {
 		setDrawerState('right');
-		const measured = rightActions ? Math.ceil(rightActions.getBoundingClientRect().width) : rightDrawerWidth;
+		const measured = editAction ? Math.ceil(editAction.getBoundingClientRect().width) : rightDrawerWidth;
 		const target = Math.min(maxRightSwipe, Math.max(measured || rightDrawerWidth, 104));
 		wheelOffset = target;
 		card.style.transition = 'transform 0.2s ease';
@@ -856,13 +822,13 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		if (!dragging || commitPending || sliderDragging) return;
 		const dx = e.touches[0].clientX - startX;
 		if (dx < 0) {
-			actionButtons.forEach(btn => { btn.dataset.armed = '0'; });
+			if (editAction) editAction.dataset.armed = '0';
 			if (del) del.dataset.armed = '0';
 			currentX = Math.max(dx, maxLeftSwipe);
 			setDrawerState('left');
 			card.style.transform = `translateX(${currentX}px)`;
-		} else if (dx > 0 && canRightSwipe) {
-			actionButtons.forEach(btn => { btn.dataset.armed = '0'; });
+		} else if (dx > 0 && canEdit) {
+			if (editAction) editAction.dataset.armed = '0';
 			if (del) del.dataset.armed = '0';
 			currentX = Math.min(dx, maxRightSwipe);
 			setDrawerState('right');
@@ -885,7 +851,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = `translateX(-${leftDrawerWidth}px)`;
 			setDrawerState('left');
-		} else if (canRightSwipe && currentX > 45) {
+		} else if (canEdit && currentX > 45) {
 			snapRightOpen();
 		} else {
 			card.style.transition = 'transform 0.2s ease';
@@ -908,7 +874,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = `translateX(${wheelOffset}px)`;
 			setDrawerState('left');
-		} else if (canRightSwipe && wheelOffset > 45) {
+		} else if (canEdit && wheelOffset > 45) {
 			snapRightOpen();
 		} else {
 			wheelOffset = 0;
@@ -939,7 +905,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 			clearTimeout(wheelSettleTimer);
 			wheelSettleTimer = null;
 		}
-		actionButtons.forEach(btn => { btn.dataset.armed = '0'; });
+		if (editAction) editAction.dataset.armed = '0';
 		if (del) del.dataset.armed = '0';
 
 		const multiplier = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 120 : 1);
@@ -951,7 +917,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		if (wheelOffset < 0) {
 			setDrawerState('left');
 			card.style.transform = `translateX(${wheelOffset}px)`;
-		} else if (wheelOffset > 0 && canRightSwipe) {
+		} else if (wheelOffset > 0 && canEdit) {
 			setDrawerState('right');
 			card.style.transform = `translateX(${wheelOffset}px)`;
 		} else {
@@ -982,13 +948,13 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 			}
 		});
 	}
-	actionButtons.forEach(btn => {
-		btn.addEventListener('pointerdown', e => {
+	if (editAction) {
+		editAction.addEventListener('pointerdown', e => {
 			if (Date.now() - lastWheelTime < 80) {
 				e.preventDefault();
 			}
 		});
-	});
+	}
 }
 
 function escapeHtml(str) {
@@ -1002,7 +968,7 @@ function escapeHtml(str) {
 }
 
 document.addEventListener('click', (e) => {
-	if (e.target.closest('.edit-action, .history-action, .delete-action')) return;
+	if (e.target.closest('.edit-action, .delete-action')) return;
 	closeAllDrawers();
 
 	if (e.target.closest('.history-collapse, .more-count-pill, .card-history-btn, .snooze-panel, a, input[type="range"]')) {
