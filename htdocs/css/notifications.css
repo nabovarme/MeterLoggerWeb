@@ -91,23 +91,6 @@ h1 {
 	cursor: not-allowed;
 }
 
-/* History toolbar */
-.history-toolbar {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	padding: 8px 10px;
-	border-radius: 8px;
-	background: var(--card);
-	border: 1px solid var(--border);
-}
-
-.history-title {
-	font-size: 13px;
-	font-weight: 600;
-	color: var(--muted);
-}
-
 /* Animated deleted-alarm notice banner */
 .deleted-notice {
 	position: relative;
@@ -174,7 +157,9 @@ h1 {
 
 @media (prefers-reduced-motion: reduce) {
 	.deleted-notice,
-	.deleted-notice.is-animating .deleted-notice-progress {
+	.deleted-notice.is-animating .deleted-notice-progress,
+	.history-collapse,
+	.history-collapse-inner {
 		transition: none;
 	}
 }
@@ -242,7 +227,7 @@ h1 {
 }
 
 .history-action {
-	min-width: 100px;
+	min-width: 104px;
 	background: var(--info);
 }
 
@@ -316,7 +301,7 @@ h1 {
 .more-count-pill {
 	border: none;
 	border-radius: 999px;
-	padding: 2px 7px;
+	padding: 2px 8px;
 	background: rgba(73, 80, 87, 0.12);
 	color: var(--info);
 	font-size: 11px;
@@ -406,6 +391,81 @@ body.swipe-enabled .card-delete-btn {
 .body .notif-link-pill:active,
 .card-actions .notif-link-pill:active {
 	background: rgba(0, 123, 255, 0.24);
+}
+
+/* Inline history accordion */
+.history-collapse {
+	position: relative;
+	z-index: 2;
+	display: grid;
+	grid-template-rows: 0fr;
+	background: var(--bg);
+	border-top: 0 solid #e5e5e5;
+	transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1), border-top-width 240ms ease;
+}
+
+.swipe-row.is-expanded .history-collapse {
+	grid-template-rows: 1fr;
+	border-top-width: 1px;
+}
+
+.history-collapse-inner {
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 0 12px;
+	transition: padding 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.swipe-row.is-expanded .history-collapse-inner {
+	padding: 10px 12px 12px;
+}
+
+.history-item {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 9px 12px;
+	border-radius: 6px;
+	background: var(--card);
+	border: 1px solid var(--border);
+	font-size: 13px;
+	transition: opacity 0.18s ease;
+}
+
+.history-item-main {
+	min-width: 0;
+	flex: 1;
+}
+
+.history-item-time {
+	font-size: 11px;
+	color: var(--muted);
+	margin-bottom: 2px;
+}
+
+.history-item-body {
+	color: #444444;
+	line-height: 1.45;
+}
+
+.history-item-delete {
+	flex-shrink: 0;
+	background: none;
+	border: none;
+	color: var(--muted);
+	font-size: 17px;
+	line-height: 1;
+	padding: 0 2px;
+	cursor: pointer;
+	border-radius: 4px;
+}
+
+.history-item-delete:hover {
+	color: var(--danger);
+	background: #fdf2f2;
 }
 
 /* Inline custom snooze slider */

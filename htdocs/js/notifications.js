@@ -8,7 +8,7 @@ const NOTICE_MS = 3800;
 
 const rowDrawerControllers = new WeakMap();
 let latestFetchedItems = [];
-let activeHistoryBucketKey = null;
+const expandedBucketKeys = new Set();
 
 function closeAllDrawers(exceptRow = null) {
 	document.querySelectorAll('#list .swipe-row.swipe-left, #list .swipe-row.swipe-right, #list .swipe-row.swiping').forEach(row => {
@@ -251,7 +251,7 @@ function buildGroupedItems(allItems) {
 		_bucketCount: group.items.length,
 		_hiddenCount: Math.max(0, group.items.length - 1),
 		_bucketIds: group.items.map(x => Number(x.id)).filter(Boolean),
-		_groupItems: group.items
+		_olderItems: group.items.slice(1)
 	}));
 }
 
@@ -305,51 +305,47 @@ function bindActionTap(el, handler) {
 	el.addEventListener('click', run);
 }
 
+function syncRowExpansion(row, bucketKey, olderCount) {
+	const isExpanded = olderCount > 0 && expandedBucketKeys.has(bucketKey);
+	row.classList.toggle('is-expanded', isExpanded);
+
+	const collapse = row.querySelector('.history-collapse');
+	if (collapse) {
+		collapse.setAttribute('aria-hidden', isExpanded ? 'false' : 'true');
+	}
+
+	const morePill = row.querySelector('.more-count-pill');
+	if (morePill) {
+		morePill.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+		morePill.textContent = isExpanded ? 'Hide older' : `+${olderCount} more`;
+	}
+
+	const historyAction = row.querySelector('.history-action');
+	if (historyAction) {
+		historyAction.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+		historyAction.textContent = isExpanded ? 'Hide all' : 'Show all';
+	}
+}
+
+function toggleBucketAccordion(row, bucketKey, olderCount) {
+	if (olderCount <= 0) return;
+	if (expandedBucketKeys.has(bucketKey)) {
+		expandedBucketKeys.delete(bucketKey);
+	} else {
+		expandedBucketKeys.add(bucketKey);
+	}
+	syncRowExpansion(row, bucketKey, olderCount);
+}
+
 function renderNotificationsList() {
 	const list = document.getElementById('list');
 	if (!list) return;
 
-	if (activeHistoryBucketKey) {
-		const groupItems = latestFetchedItems.filter(item => getMeterBucketKey(item) === activeHistoryBucketKey);
-		const labelItem = groupItems[0];
-		const title = labelItem
-			? `${labelItem.serial ? `Meter ${labelItem.serial}` : 'Alarm'} history (${groupItems.length})`
-			: 'History';
-
-		list.innerHTML = '';
-		const bar = document.createElement('div');
-		bar.className = 'history-toolbar';
-		bar.innerHTML = `
-			<button type="button" class="header-btn history-back-btn">&larr; Latest up/down</button>
-			<span class="history-title">${escapeHtml(title)}</span>
-		`;
-		bar.querySelector('.history-back-btn').addEventListener('click', () => {
-			activeHistoryBucketKey = null;
-			renderNotificationsList();
-		});
-		list.appendChild(bar);
-
-		if (!groupItems.length) {
-			const empty = document.createElement('div');
-			empty.className = 'empty';
-			empty.textContent = 'No notifications in this history.';
-			list.appendChild(empty);
-		} else {
-			groupItems.forEach(item => list.appendChild(createRow({
-				...item,
-				_bucketKey: getMeterBucketKey(item),
-				_bucketCount: 1,
-				_hiddenCount: 0,
-				_bucketIds: [Number(item.id)].filter(Boolean),
-				_groupItems: [item],
-				_isHistoryRow: true
-			})));
-		}
-		updateDeleteAllState();
-		return;
-	}
-
 	const items = buildGroupedItems(latestFetchedItems);
+	const activeKeys = new Set(items.map(i => i._bucketKey));
+	for (const key of Array.from(expandedBucketKeys)) {
+		if (!activeKeys.has(key)) expandedBucketKeys.delete(key);
+	}
 
 	if (!items.length) {
 		list.innerHTML = '<div class="empty">No new notifications</div>';
@@ -407,16 +403,44 @@ async function loadNotifications() {
 	}
 }
 
+function createHistoryRow(olderItem, bucketKey, parentRow) {
+	const entry = document.createElement('div');
+	entry.className = 'history-item';
+	entry.dataset.id = String(olderItem.id);
+
+	const bodyHtml = formatMessageWithLinks(olderItem.message || olderItem.title || '', { hideSnoozeUrl: true });
+	entry.innerHTML = `
+		<div class="history-item-main">
+			<div class="history-item-time">${escapeHtml(olderItem.time_str || '')}</div>
+			<div class="history-item-body">${bodyHtml}</div>
+		</div>
+		<button type="button" class="history-item-delete" aria-label="Delete notification" title="Delete">&times;</button>
+	`;
+
+	const delBtn = entry.querySelector('.history-item-delete');
+	if (delBtn) {
+		delBtn.addEventListener('click', (e) => {
+			e.stopPropagation();
+			dismissSingleHistoryItem(olderItem.id, olderItem.alarm_id, bucketKey, parentRow, entry);
+		});
+	}
+
+	return entry;
+}
+
 function createRow(item) {
 	const repeatSec = Number(item.repeat) || 0;
 	const isUp = item.event_type === 'up' || Number(item.alarm_state) === 0;
 	const hasSnooze = !isUp && !!item.snooze_auth_key && repeatSec > 0;
 	const hasAlarmId = item.alarm_id !== undefined && item.alarm_id !== null && item.alarm_id !== '';
-	const hasHistory = !item._isHistoryRow && (item._bucketCount || 1) > 1;
+	const olderItems = item._olderItems || [];
+	const hasHistory = olderItems.length > 0;
+	const bucketKey = item._bucketKey || getMeterBucketKey(item);
 	const hasRightActions = hasAlarmId || hasHistory;
 
 	const row = document.createElement('div');
 	row.className = 'swipe-row' + (hasHistory ? ' has-history' : '');
+	row.dataset.bucketKey = bucketKey;
 
 	const rightActions = hasRightActions ? document.createElement('div') : null;
 	if (rightActions) {
@@ -445,11 +469,12 @@ function createRow(item) {
 		if (hasHistory) {
 			const historyAction = document.createElement('div');
 			historyAction.className = 'history-action';
-			historyAction.textContent = `All (${item._bucketCount})`;
+			historyAction.textContent = 'Show all';
+			historyAction.setAttribute('role', 'button');
+			historyAction.setAttribute('aria-expanded', 'false');
 			historyAction.dataset.armed = '0';
 			bindActionTap(historyAction, () => {
-				activeHistoryBucketKey = item._bucketKey || getMeterBucketKey(item);
-				renderNotificationsList();
+				toggleBucketAccordion(row, bucketKey, olderItems.length);
 			});
 			rightActions.appendChild(historyAction);
 		}
@@ -457,14 +482,10 @@ function createRow(item) {
 
 	const del = document.createElement('div');
 	del.className = 'delete-action';
-	del.textContent = item._isHistoryRow ? 'Delete' : ((item._bucketCount || 1) > 1 ? `Delete (${item._bucketCount})` : 'Delete');
+	del.textContent = (item._bucketCount || 1) > 1 ? `Delete (${item._bucketCount})` : 'Delete';
 	del.dataset.armed = '0';
 	bindActionTap(del, () => {
-		if (item._isHistoryRow) {
-			dismissItem(item.id, row, item.alarm_id);
-		} else {
-			dismissBucket(item, row);
-		}
+		dismissBucket(item, row);
 	});
 
 	const card = document.createElement('div');
@@ -523,8 +544,8 @@ function createRow(item) {
 		</div>
 	` : '';
 
-	const moreBadge = (!item._isHistoryRow && (item._hiddenCount || 0) > 0)
-		? `<button type="button" class="more-count-pill" title="Show all notifications for this meter/state">+${item._hiddenCount} more</button>`
+	const moreBadge = hasHistory
+		? `<button type="button" class="more-count-pill" aria-expanded="false" title="Toggle older notifications for this meter/state">+${olderItems.length} more</button>`
 		: '';
 
 	card.innerHTML = `
@@ -546,20 +567,13 @@ function createRow(item) {
 	if (morePill) {
 		morePill.addEventListener('click', (e) => {
 			e.stopPropagation();
-			activeHistoryBucketKey = item._bucketKey || getMeterBucketKey(item);
-			renderNotificationsList();
+			toggleBucketAccordion(row, bucketKey, olderItems.length);
 		});
 	}
 
 	const cardDeleteBtn = card.querySelector('.card-delete-btn');
 	if (cardDeleteBtn) {
-		cardDeleteBtn.addEventListener('click', () => {
-			if (item._isHistoryRow) {
-				dismissItem(item.id, row, item.alarm_id);
-			} else {
-				dismissBucket(item, row);
-			}
-		});
+		cardDeleteBtn.addEventListener('click', () => dismissBucket(item, row));
 	}
 
 	if (hasSnooze) {
@@ -586,6 +600,18 @@ function createRow(item) {
 		});
 	}
 
+	const collapse = document.createElement('div');
+	collapse.className = 'history-collapse';
+	collapse.setAttribute('aria-hidden', 'true');
+	const collapseInner = document.createElement('div');
+	collapseInner.className = 'history-collapse-inner';
+	if (hasHistory) {
+		olderItems.forEach(olderItem => {
+			collapseInner.appendChild(createHistoryRow(olderItem, bucketKey, row));
+		});
+	}
+	collapse.appendChild(collapseInner);
+
 	attachSwipe(row, card, () => dismissBucket(item, row), {
 		canEdit: hasAlarmId,
 		canHistory: hasHistory
@@ -593,6 +619,9 @@ function createRow(item) {
 	if (rightActions) row.appendChild(rightActions);
 	row.appendChild(del);
 	row.appendChild(card);
+	row.appendChild(collapse);
+
+	syncRowExpansion(row, bucketKey, olderItems.length);
 	return row;
 }
 
@@ -609,14 +638,36 @@ async function snoozeAlarm(authKey, seconds, card) {
 	}
 }
 
-async function dismissItem(id, row, alarmId) {
+async function dismissSingleHistoryItem(id, alarmId, bucketKey, parentRow, entryEl) {
 	const idNum = Number(id);
 	latestFetchedItems = latestFetchedItems.filter(x => Number(x.id) !== idNum);
 
-	row.style.opacity = '0';
+	entryEl.style.opacity = '0';
 	setTimeout(() => {
-		renderNotificationsList();
-	}, 200);
+		entryEl.remove();
+		const remaining = latestFetchedItems.filter(x => getMeterBucketKey(x) === bucketKey);
+		if (remaining.length <= 1) {
+			expandedBucketKeys.delete(bucketKey);
+		}
+		if (parentRow && parentRow.isConnected) {
+			const olderCount = Math.max(0, remaining.length - 1);
+			const collapse = parentRow.querySelector('.history-collapse');
+			if (olderCount === 0 && collapse) {
+				collapse.remove();
+				parentRow.classList.remove('has-history', 'is-expanded');
+				const morePill = parentRow.querySelector('.more-count-pill');
+				if (morePill) morePill.remove();
+				const historyAction = parentRow.querySelector('.history-action');
+				if (historyAction) historyAction.remove();
+			} else {
+				syncRowExpansion(parentRow, bucketKey, olderCount);
+			}
+			const delBtn = parentRow.querySelector('.delete-action');
+			if (delBtn) {
+				delBtn.textContent = remaining.length > 1 ? `Delete (${remaining.length})` : 'Delete';
+			}
+		}
+	}, 180);
 
 	const payload = { id: idNum };
 	if (alarmId !== undefined && alarmId !== null && alarmId !== '') {
@@ -632,19 +683,23 @@ async function dismissItem(id, row, alarmId) {
 }
 
 async function dismissBucket(item, row) {
+	const bucketKey = item._bucketKey || getMeterBucketKey(item);
 	const ids = (item._bucketIds && item._bucketIds.length)
 		? item._bucketIds.map(Number)
 		: [Number(item.id)];
 	const idSet = new Set(ids);
 
 	latestFetchedItems = latestFetchedItems.filter(x => !idSet.has(Number(x.id)));
-	if (activeHistoryBucketKey === (item._bucketKey || getMeterBucketKey(item))) {
-		activeHistoryBucketKey = null;
-	}
+	expandedBucketKeys.delete(bucketKey);
 
 	row.style.opacity = '0';
 	setTimeout(() => {
-		renderNotificationsList();
+		row.remove();
+		const list = document.getElementById('list');
+		if (list && !list.querySelector('.swipe-row')) {
+			list.innerHTML = '<div class="empty">No new notifications</div>';
+		}
+		updateDeleteAllState();
 	}, 200);
 
 	const payload = { ids };
@@ -684,7 +739,7 @@ async function dismissAll() {
 
 	if (res.ok) {
 		latestFetchedItems = [];
-		activeHistoryBucketKey = null;
+		expandedBucketKeys.clear();
 		document.getElementById('list').innerHTML = '<div class="empty">No new notifications</div>';
 		updateDeleteAllState();
 	}
