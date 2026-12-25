@@ -142,7 +142,10 @@ function escapeHtml(str) {
 document.addEventListener('DOMContentLoaded', () => {
 	const urlParams = new URLSearchParams(window.location.search);
 	const isEmbedded = urlParams.get('embed') === '1';
-	if (isEmbedded) document.body.classList.add('is-embedded');
+	if (isEmbedded) {
+		document.documentElement.classList.add('is-embedded');
+		document.body.classList.add('is-embedded');
+	}
 
 	const filterInput = document.getElementById('alarmSearch');
 	const activeCheckbox = document.getElementById('activeAlarms');
