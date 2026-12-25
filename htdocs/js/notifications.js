@@ -7,6 +7,8 @@ const MAX_SNOOZE_SEC = 31536000; // 1 year
 const NOTICE_MS = 3800;
 
 const rowDrawerControllers = new WeakMap();
+let latestFetchedItems = [];
+let activeHistoryBucketKey = null;
 
 function closeAllDrawers(exceptRow = null) {
 	document.querySelectorAll('#list .swipe-row.swipe-left, #list .swipe-row.swipe-right, #list .swipe-row.swiping').forEach(row => {
@@ -21,7 +23,7 @@ function closeAllDrawers(exceptRow = null) {
 				card.style.transition = 'transform 0.2s ease';
 				card.style.transform = 'translateX(0)';
 			}
-			row.querySelectorAll('.edit-action, .delete-action').forEach(btn => {
+			row.querySelectorAll('.edit-action, .history-action, .delete-action').forEach(btn => {
 				btn.dataset.armed = '0';
 			});
 		}
@@ -224,6 +226,35 @@ function formatMessageWithLinks(text, options = {}) {
 	return result.replace(/\s+([.,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
+function getMeterBucketKey(item) {
+	const hasAlarmId = item.alarm_id !== undefined && item.alarm_id !== null && item.alarm_id !== '';
+	if (!hasAlarmId) return `single:${item.id}`;
+	const meterKey = item.serial ? String(item.serial) : `alarm:${item.alarm_id}`;
+	const bucket = item.event_type || (Number(item.alarm_state) === 0 ? 'up' : 'down');
+	return `${meterKey}:${bucket}`;
+}
+
+function buildGroupedItems(allItems) {
+	const groups = new Map();
+	for (const item of allItems) {
+		const key = getMeterBucketKey(item);
+		if (!groups.has(key)) {
+			groups.set(key, { key, latest: item, items: [item] });
+		} else {
+			groups.get(key).items.push(item);
+		}
+	}
+
+	return Array.from(groups.values()).map(group => ({
+		...group.latest,
+		_bucketKey: group.key,
+		_bucketCount: group.items.length,
+		_hiddenCount: Math.max(0, group.items.length - 1),
+		_bucketIds: group.items.map(x => Number(x.id)).filter(Boolean),
+		_groupItems: group.items
+	}));
+}
+
 function bindActionTap(el, handler) {
 	if (!el) return;
 	let lastHandled = 0;
@@ -255,7 +286,7 @@ function bindActionTap(el, handler) {
 		if (now - lastHandled < 350) return;
 
 		const row = el.closest('.swipe-row');
-		const isOpenForSide = el.classList.contains('edit-action')
+		const isOpenForSide = el.classList.contains('edit-action') || el.classList.contains('history-action')
 			? Boolean(row && row.classList.contains('swipe-right'))
 			: Boolean(row && row.classList.contains('swipe-left'));
 
@@ -264,6 +295,7 @@ function bindActionTap(el, handler) {
 		lastHandled = now;
 		e.preventDefault();
 		e.stopPropagation();
+		closeAllDrawers();
 		handler();
 	};
 
@@ -271,6 +303,69 @@ function bindActionTap(el, handler) {
 	el.addEventListener('touchmove', onTouchMove, { passive: true });
 	el.addEventListener('touchend', run, { passive: false });
 	el.addEventListener('click', run);
+}
+
+function renderNotificationsList() {
+	const list = document.getElementById('list');
+	if (!list) return;
+
+	if (activeHistoryBucketKey) {
+		const groupItems = latestFetchedItems.filter(item => getMeterBucketKey(item) === activeHistoryBucketKey);
+		const labelItem = groupItems[0];
+		const title = labelItem
+			? `${labelItem.serial ? `Meter ${labelItem.serial}` : 'Alarm'} history (${groupItems.length})`
+			: 'History';
+
+		list.innerHTML = '';
+		const bar = document.createElement('div');
+		bar.className = 'history-toolbar';
+		bar.innerHTML = `
+			<button type="button" class="header-btn history-back-btn">&larr; Latest up/down</button>
+			<span class="history-title">${escapeHtml(title)}</span>
+		`;
+		bar.querySelector('.history-back-btn').addEventListener('click', () => {
+			activeHistoryBucketKey = null;
+			renderNotificationsList();
+		});
+		list.appendChild(bar);
+
+		if (!groupItems.length) {
+			const empty = document.createElement('div');
+			empty.className = 'empty';
+			empty.textContent = 'No notifications in this history.';
+			list.appendChild(empty);
+		} else {
+			groupItems.forEach(item => list.appendChild(createRow({
+				...item,
+				_bucketKey: getMeterBucketKey(item),
+				_bucketCount: 1,
+				_hiddenCount: 0,
+				_bucketIds: [Number(item.id)].filter(Boolean),
+				_groupItems: [item],
+				_isHistoryRow: true
+			})));
+		}
+		updateDeleteAllState();
+		return;
+	}
+
+	const items = buildGroupedItems(latestFetchedItems);
+
+	if (!items.length) {
+		list.innerHTML = '<div class="empty">No new notifications</div>';
+		updateDeleteAllState();
+		return;
+	}
+
+	list.innerHTML = '';
+	items.forEach(item => list.appendChild(createRow(item)));
+
+	const highlightedCard = list.querySelector('.card.highlight');
+	if (highlightedCard) {
+		highlightedCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+	}
+
+	updateDeleteAllState();
 }
 
 async function loadNotifications() {
@@ -288,38 +383,10 @@ async function loadNotifications() {
 			return;
 		}
 		const data = await res.json();
-		const allItems = data.notifications || [];
+		latestFetchedItems = data.notifications || [];
 
-		const seenMeterBuckets = new Set();
-		const items = allItems.filter(item => {
-			const hasAlarmId = item.alarm_id !== undefined && item.alarm_id !== null && item.alarm_id !== '';
-			if (!hasAlarmId) return true;
-
-			const meterKey = item.serial ? String(item.serial) : `alarm:${item.alarm_id}`;
-			const bucket = item.event_type || (Number(item.alarm_state) === 0 ? 'up' : 'down');
-			const key = `${meterKey}:${bucket}`;
-
-			if (seenMeterBuckets.has(key)) return false;
-			seenMeterBuckets.add(key);
-			return true;
-		});
-
-		const visibleIds = new Set(items.map(item => String(item.id)));
-
-		if (!items.length) {
-			list.innerHTML = '<div class="empty">No new notifications</div>';
-			updateDeleteAllState();
-		} else {
-			list.innerHTML = '';
-			items.forEach(item => list.appendChild(createRow(item)));
-
-			const highlightedCard = list.querySelector('.card.highlight');
-			if (highlightedCard) {
-				highlightedCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-			}
-
-			updateDeleteAllState();
-		}
+		const visibleIds = new Set(latestFetchedItems.map(item => String(item.id)));
+		renderNotificationsList();
 
 		const hasDeepLinkTarget = Boolean(highlightAlarmId || highlightNotifId);
 		const clickedIdPresent = Boolean(highlightNotifId && visibleIds.has(String(highlightNotifId)));
@@ -345,35 +412,59 @@ function createRow(item) {
 	const isUp = item.event_type === 'up' || Number(item.alarm_state) === 0;
 	const hasSnooze = !isUp && !!item.snooze_auth_key && repeatSec > 0;
 	const hasAlarmId = item.alarm_id !== undefined && item.alarm_id !== null && item.alarm_id !== '';
+	const hasHistory = !item._isHistoryRow && (item._bucketCount || 1) > 1;
+	const hasRightActions = hasAlarmId || hasHistory;
 
 	const row = document.createElement('div');
-	row.className = 'swipe-row';
+	row.className = 'swipe-row' + (hasHistory ? ' has-history' : '');
 
-	const editAction = hasAlarmId ? document.createElement('div') : null;
-	if (editAction) {
-		editAction.className = 'edit-action';
-		editAction.textContent = 'Edit alarm';
-		editAction.dataset.armed = '0';
-		bindActionTap(editAction, () => {
-			const targetUrl = `/alarms_detail.html?id=${encodeURIComponent(item.alarm_id)}`;
-			try {
-				if (window.top && window.top !== window) {
-					window.top.location.href = targetUrl;
-					return;
+	const rightActions = hasRightActions ? document.createElement('div') : null;
+	if (rightActions) {
+		rightActions.className = 'right-actions';
+
+		if (hasAlarmId) {
+			const editAction = document.createElement('div');
+			editAction.className = 'edit-action';
+			editAction.textContent = 'Edit alarm';
+			editAction.dataset.armed = '0';
+			bindActionTap(editAction, () => {
+				const targetUrl = `/alarms_detail.html?id=${encodeURIComponent(item.alarm_id)}`;
+				try {
+					if (window.top && window.top !== window) {
+						window.top.location.href = targetUrl;
+						return;
+					}
+				} catch (err) {
+					// Fallback if cross-origin prevents accessing window.top
 				}
-			} catch (err) {
-				// Fallback if cross-origin prevents accessing window.top
-			}
-			window.location.href = targetUrl;
-		});
+				window.location.href = targetUrl;
+			});
+			rightActions.appendChild(editAction);
+		}
+
+		if (hasHistory) {
+			const historyAction = document.createElement('div');
+			historyAction.className = 'history-action';
+			historyAction.textContent = `All (${item._bucketCount})`;
+			historyAction.dataset.armed = '0';
+			bindActionTap(historyAction, () => {
+				activeHistoryBucketKey = item._bucketKey || getMeterBucketKey(item);
+				renderNotificationsList();
+			});
+			rightActions.appendChild(historyAction);
+		}
 	}
 
 	const del = document.createElement('div');
 	del.className = 'delete-action';
-	del.textContent = 'Delete';
+	del.textContent = item._isHistoryRow ? 'Delete' : ((item._bucketCount || 1) > 1 ? `Delete (${item._bucketCount})` : 'Delete');
 	del.dataset.armed = '0';
 	bindActionTap(del, () => {
-		dismissItem(item.id, row, item.alarm_id);
+		if (item._isHistoryRow) {
+			dismissItem(item.id, row, item.alarm_id);
+		} else {
+			dismissBucket(item, row);
+		}
 	});
 
 	const card = document.createElement('div');
@@ -432,10 +523,15 @@ function createRow(item) {
 		</div>
 	` : '';
 
+	const moreBadge = (!item._isHistoryRow && (item._hiddenCount || 0) > 0)
+		? `<button type="button" class="more-count-pill" title="Show all notifications for this meter/state">+${item._hiddenCount} more</button>`
+		: '';
+
 	card.innerHTML = `
 		<div class="card-top">
 			<div class="title">${formattedTitle}</div>
 			<div class="card-meta">
+				${moreBadge}
 				<div class="time">${escapeHtml(item.time_str || '')}</div>
 				<button type="button" class="card-delete-btn" aria-label="Delete notification" title="Delete">&times;</button>
 			</div>
@@ -446,9 +542,24 @@ function createRow(item) {
 		<div class="status"></div>
 	`;
 
+	const morePill = card.querySelector('.more-count-pill');
+	if (morePill) {
+		morePill.addEventListener('click', (e) => {
+			e.stopPropagation();
+			activeHistoryBucketKey = item._bucketKey || getMeterBucketKey(item);
+			renderNotificationsList();
+		});
+	}
+
 	const cardDeleteBtn = card.querySelector('.card-delete-btn');
 	if (cardDeleteBtn) {
-		cardDeleteBtn.addEventListener('click', () => dismissItem(item.id, row, item.alarm_id));
+		cardDeleteBtn.addEventListener('click', () => {
+			if (item._isHistoryRow) {
+				dismissItem(item.id, row, item.alarm_id);
+			} else {
+				dismissBucket(item, row);
+			}
+		});
 	}
 
 	if (hasSnooze) {
@@ -475,8 +586,11 @@ function createRow(item) {
 		});
 	}
 
-	attachSwipe(row, card, () => dismissItem(item.id, row, item.alarm_id), { canEdit: hasAlarmId });
-	if (editAction) row.appendChild(editAction);
+	attachSwipe(row, card, () => dismissBucket(item, row), {
+		canEdit: hasAlarmId,
+		canHistory: hasHistory
+	});
+	if (rightActions) row.appendChild(rightActions);
 	row.appendChild(del);
 	row.appendChild(card);
 	return row;
@@ -496,17 +610,15 @@ async function snoozeAlarm(authKey, seconds, card) {
 }
 
 async function dismissItem(id, row, alarmId) {
+	const idNum = Number(id);
+	latestFetchedItems = latestFetchedItems.filter(x => Number(x.id) !== idNum);
+
 	row.style.opacity = '0';
 	setTimeout(() => {
-		row.remove();
-		const list = document.getElementById('list');
-		if (!list.querySelector('.swipe-row')) {
-			list.innerHTML = '<div class="empty">No new notifications</div>';
-		}
-		updateDeleteAllState();
+		renderNotificationsList();
 	}, 200);
 
-	const payload = { id: Number(id) };
+	const payload = { id: idNum };
 	if (alarmId !== undefined && alarmId !== null && alarmId !== '') {
 		payload.alarm_id = Number(alarmId);
 	}
@@ -517,6 +629,47 @@ async function dismissItem(id, row, alarmId) {
 		credentials: 'include',
 		body: JSON.stringify(payload)
 	});
+}
+
+async function dismissBucket(item, row) {
+	const ids = (item._bucketIds && item._bucketIds.length)
+		? item._bucketIds.map(Number)
+		: [Number(item.id)];
+	const idSet = new Set(ids);
+
+	latestFetchedItems = latestFetchedItems.filter(x => !idSet.has(Number(x.id)));
+	if (activeHistoryBucketKey === (item._bucketKey || getMeterBucketKey(item))) {
+		activeHistoryBucketKey = null;
+	}
+
+	row.style.opacity = '0';
+	setTimeout(() => {
+		renderNotificationsList();
+	}, 200);
+
+	const payload = { ids };
+	if (item.alarm_id !== undefined && item.alarm_id !== null && item.alarm_id !== '') {
+		payload.alarm_id = Number(item.alarm_id);
+	}
+
+	const res = await fetch('/api/notifications', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		credentials: 'include',
+		body: JSON.stringify(payload)
+	});
+
+	// Fallback if backend only accepts single id
+	if (!res.ok && ids.length > 1) {
+		for (const oneId of ids) {
+			await fetch('/api/notifications', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				credentials: 'include',
+				body: JSON.stringify({ id: oneId })
+			});
+		}
+	}
 }
 
 async function dismissAll() {
@@ -530,6 +683,8 @@ async function dismissAll() {
 	});
 
 	if (res.ok) {
+		latestFetchedItems = [];
+		activeHistoryBucketKey = null;
 		document.getElementById('list').innerHTML = '<div class="empty">No new notifications</div>';
 		updateDeleteAllState();
 	}
@@ -537,10 +692,12 @@ async function dismissAll() {
 
 function attachSwipe(row, card, onFullSwipe, options = {}) {
 	const canEdit = Boolean(options.canEdit);
-	const leftDrawerWidth = 92;
-	const rightDrawerWidth = canEdit ? 112 : 92;
-	const maxLeftSwipe = -160;
-	const maxRightSwipe = canEdit ? 160 : 0;
+	const canHistory = Boolean(options.canHistory);
+	const canRightSwipe = canEdit || canHistory;
+	const leftDrawerWidth = 104;
+	const rightDrawerWidth = (canEdit && canHistory) ? 204 : 124;
+	const maxLeftSwipe = -170;
+	const maxRightSwipe = canRightSwipe ? 260 : 0;
 
 	let startX = 0;
 	let currentX = 0;
@@ -550,16 +707,30 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	let lastWheelTime = 0;
 	let sliderDragging = false;
 	let sliderCooldownUntil = 0;
+	let wheelOffset = 0;
+	let wheelSettleTimer = null;
 
-	const editAction = row.querySelector('.edit-action');
+	const rightActions = row.querySelector('.right-actions');
+	const actionButtons = Array.from(row.querySelectorAll('.edit-action, .history-action'));
 	const del = row.querySelector('.delete-action');
 
 	const setDrawerState = (dir) => {
-		if (editAction) editAction.dataset.armed = dir === 'right' ? '1' : '0';
+		actionButtons.forEach(btn => {
+			btn.dataset.armed = dir === 'right' ? '1' : '0';
+		});
 		if (del) del.dataset.armed = dir === 'left' ? '1' : '0';
 		row.classList.toggle('swiping', dir !== 'none');
 		row.classList.toggle('swipe-left', dir === 'left');
 		row.classList.toggle('swipe-right', dir === 'right');
+	};
+
+	const snapRightOpen = () => {
+		setDrawerState('right');
+		const measured = rightActions ? Math.ceil(rightActions.getBoundingClientRect().width) : rightDrawerWidth;
+		const target = Math.min(maxRightSwipe, Math.max(measured || rightDrawerWidth, 104));
+		wheelOffset = target;
+		card.style.transition = 'transform 0.2s ease';
+		card.style.transform = `translateX(${target}px)`;
 	};
 
 	const closeDrawer = () => {
@@ -646,13 +817,13 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		if (!dragging || commitPending || sliderDragging) return;
 		const dx = e.touches[0].clientX - startX;
 		if (dx < 0) {
-			if (editAction) editAction.dataset.armed = '0';
+			actionButtons.forEach(btn => { btn.dataset.armed = '0'; });
 			if (del) del.dataset.armed = '0';
 			currentX = Math.max(dx, maxLeftSwipe);
 			setDrawerState('left');
 			card.style.transform = `translateX(${currentX}px)`;
-		} else if (dx > 0 && canEdit) {
-			if (editAction) editAction.dataset.armed = '0';
+		} else if (dx > 0 && canRightSwipe) {
+			actionButtons.forEach(btn => { btn.dataset.armed = '0'; });
 			if (del) del.dataset.armed = '0';
 			currentX = Math.min(dx, maxRightSwipe);
 			setDrawerState('right');
@@ -669,16 +840,14 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		dragging = false;
 		if (commitPending || sliderDragging) return;
 
-		if (currentX < -130) {
+		if (currentX < -135) {
 			commitDelete();
 		} else if (currentX < -45) {
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = `translateX(-${leftDrawerWidth}px)`;
 			setDrawerState('left');
-		} else if (canEdit && currentX > 45) {
-			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = `translateX(${rightDrawerWidth}px)`;
-			setDrawerState('right');
+		} else if (canRightSwipe && currentX > 45) {
+			snapRightOpen();
 		} else {
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = 'translateX(0)';
@@ -691,9 +860,6 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 	});
 
 	// Trackpad / horizontal-wheel swipe (macOS Safari & precision touchpads)
-	let wheelOffset = 0;
-	let wheelSettleTimer = null;
-
 	const settleWheelSwipe = () => {
 		wheelSettleTimer = null;
 		if (commitPending || sliderDragging) return;
@@ -703,11 +869,8 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 			card.style.transition = 'transform 0.2s ease';
 			card.style.transform = `translateX(${wheelOffset}px)`;
 			setDrawerState('left');
-		} else if (canEdit && wheelOffset > 45) {
-			wheelOffset = rightDrawerWidth;
-			card.style.transition = 'transform 0.2s ease';
-			card.style.transform = `translateX(${wheelOffset}px)`;
-			setDrawerState('right');
+		} else if (canRightSwipe && wheelOffset > 45) {
+			snapRightOpen();
 		} else {
 			wheelOffset = 0;
 			card.style.transition = 'transform 0.2s ease';
@@ -737,7 +900,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 			clearTimeout(wheelSettleTimer);
 			wheelSettleTimer = null;
 		}
-		if (editAction) editAction.dataset.armed = '0';
+		actionButtons.forEach(btn => { btn.dataset.armed = '0'; });
 		if (del) del.dataset.armed = '0';
 
 		const multiplier = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 120 : 1);
@@ -749,7 +912,7 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 		if (wheelOffset < 0) {
 			setDrawerState('left');
 			card.style.transform = `translateX(${wheelOffset}px)`;
-		} else if (wheelOffset > 0 && canEdit) {
+		} else if (wheelOffset > 0 && canRightSwipe) {
 			setDrawerState('right');
 			card.style.transform = `translateX(${wheelOffset}px)`;
 		} else {
@@ -780,13 +943,13 @@ function attachSwipe(row, card, onFullSwipe, options = {}) {
 			}
 		});
 	}
-	if (editAction) {
-		editAction.addEventListener('pointerdown', e => {
+	actionButtons.forEach(btn => {
+		btn.addEventListener('pointerdown', e => {
 			if (Date.now() - lastWheelTime < 80) {
 				e.preventDefault();
 			}
 		});
-	}
+	});
 }
 
 function escapeHtml(str) {
@@ -800,7 +963,7 @@ function escapeHtml(str) {
 }
 
 document.addEventListener('click', (e) => {
-	if (e.target.closest('.edit-action, .delete-action')) return;
+	if (e.target.closest('.edit-action, .history-action, .delete-action')) return;
 	closeAllDrawers();
 });
 

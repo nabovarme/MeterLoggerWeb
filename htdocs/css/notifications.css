@@ -5,6 +5,8 @@
 	--muted: #666666;
 	--accent: #007bff;
 	--accent-hover: #0056b3;
+	--info: #495057;
+	--info-hover: #343a40;
 	--danger: #dc3545;
 	--danger-hover: #b02a37;
 	--success: #28a745;
@@ -87,6 +89,23 @@ h1 {
 .header-btn:disabled {
 	opacity: 0.45;
 	cursor: not-allowed;
+}
+
+/* History toolbar */
+.history-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--card);
+	border: 1px solid var(--border);
+}
+
+.history-title {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--muted);
 }
 
 /* Animated deleted-alarm notice banner */
@@ -179,50 +198,80 @@ h1 {
 	transition: opacity 0.2s ease;
 }
 
-.edit-action,
-.delete-action {
+.right-actions {
 	position: absolute;
-	inset: 0;
+	top: 0;
+	bottom: 0;
+	left: 0;
 	display: flex;
-	align-items: center;
-	color: #fff;
-	font-weight: 600;
-	font-size: 14px;
-	cursor: pointer;
+	width: auto;
+	max-width: 100%;
 	opacity: 0;
 	visibility: hidden;
 	pointer-events: none;
 	transition: opacity 0.15s ease, visibility 0.15s ease;
 	z-index: 1;
+}
+
+.edit-action,
+.history-action,
+.delete-action {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: #fff;
+	font-weight: 600;
+	font-size: 13px;
+	cursor: pointer;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	-webkit-user-select: none;
 	user-select: none;
 	touch-action: manipulation;
+	padding: 0 14px;
 }
 
 .edit-action {
-	padding: 0 28px;
+	min-width: 104px;
 	background: var(--accent);
-	justify-content: flex-start;
 }
 
 .edit-action:hover {
 	background: var(--accent-hover);
 }
 
+.history-action {
+	min-width: 100px;
+	background: var(--info);
+}
+
+.history-action:hover {
+	background: var(--info-hover);
+}
+
 .delete-action {
-	padding: 0 24px;
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	right: 0;
+	min-width: 104px;
+	padding: 0 18px;
 	background: var(--danger);
-	justify-content: flex-end;
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+	transition: opacity 0.15s ease, visibility 0.15s ease;
+	z-index: 1;
 }
 
 .delete-action:hover {
 	background: var(--danger-hover);
 }
 
-.swipe-row.swipe-right .edit-action,
+.swipe-row.swipe-right .right-actions,
+.swipe-row.swipe-right .right-actions .edit-action,
+.swipe-row.swipe-right .right-actions .history-action,
 .swipe-row.swipe-left .delete-action {
 	opacity: 1;
 	visibility: visible;
@@ -262,6 +311,22 @@ h1 {
 	font-size: 12px;
 	color: var(--muted);
 	white-space: nowrap;
+}
+
+.more-count-pill {
+	border: none;
+	border-radius: 999px;
+	padding: 2px 7px;
+	background: rgba(73, 80, 87, 0.12);
+	color: var(--info);
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.more-count-pill:hover {
+	background: rgba(73, 80, 87, 0.2);
 }
 
 .card-meta {
