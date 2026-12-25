@@ -13,6 +13,52 @@ services:
     profiles:
       - build-only
 
+  webapp_build:
+    build:
+      context: ./webapp
+      dockerfile: Dockerfile
+    volumes:
+      - ./webapp:/app:ro
+      - webapp_dist:/out
+    environment:
+      SRC_DIR: /app
+      WORK_DIR: /tmp/src
+      OUT_DIR: /out
+    profiles:
+      - build-only
+    labels:
+      com.docker.compose.service: "webapp_build"
+      app.git.commit: ${GIT_COMMIT:-unknown}
+
+  webapp_api:
+    build:
+      context: '.'
+      dockerfile: ./webapp_api/Dockerfile
+      args:
+        - GIT_COMMIT=${GIT_COMMIT:-unknown}
+    image: nabovarme-webapp-api:latest
+    container_name: webapp_api
+    hostname: webapp-api
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
+    environment:
+      DB_HOST: ${METERLOGGER_DB_HOST:-db}
+      DB_PORT: ${METERLOGGER_DB_PORT:-3306}
+      DB_NAME: ${METERLOGGER_DB_NAME:-nabovarme}
+      DB_USER: ${METERLOGGER_DB_USER:-}
+      DB_PASSWORD: ${METERLOGGER_DB_PASSWORD:-}
+      TZ: Europe/Copenhagen
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    expose:
+      - "3000"
+    restart: unless-stopped
+    labels:
+      com.docker.compose.service: "webapp_api"
+      app.git.commit: ${GIT_COMMIT:-unknown}
+
   setup_config:
     image: busybox
     container_name: setup_config
@@ -50,7 +96,7 @@ services:
         echo 'port=${METERLOGGER_DB_PORT}' >> /out/99-client.cnf
       "
     labels:
-      com.docker.compose.service: "setup-config"
+      com.docker.compose.service: "setup_config"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       INNODB_BUFFER_POOL_SIZE: ${INNODB_BUFFER_POOL_SIZE}
@@ -215,7 +261,7 @@ services:
       - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
     restart: always
     labels:
-      com.docker.compose.service: "mqtt-to-redis"
+      com.docker.compose.service: "mqtt_to_redis"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       CRYPTO_KEY_CACHE_TIME: ${CRYPTO_KEY_CACHE_TIME}
@@ -245,7 +291,7 @@ services:
       - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
     restart: always
     labels:
-      com.docker.compose.service: "worker-cmd-ack"
+      com.docker.compose.service: "worker_cmd_ack"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       CRYPTO_KEY_CACHE_TIME: ${CRYPTO_KEY_CACHE_TIME}
@@ -275,7 +321,7 @@ services:
       - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
     restart: always
     labels:
-      com.docker.compose.service: "worker-events"
+      com.docker.compose.service: "worker_events"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       CRYPTO_KEY_CACHE_TIME: ${CRYPTO_KEY_CACHE_TIME}
@@ -305,7 +351,7 @@ services:
       - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
     restart: always
     labels:
-      com.docker.compose.service: "worker-meters"
+      com.docker.compose.service: "worker_meters"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       CRYPTO_KEY_CACHE_TIME: ${CRYPTO_KEY_CACHE_TIME}
@@ -335,7 +381,7 @@ services:
       - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
     restart: always
     labels:
-      com.docker.compose.service: "worker-telemetry"
+      com.docker.compose.service: "worker_telemetry"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       MQTT_HOST: ${MQTT_HOST}
@@ -363,7 +409,7 @@ services:
       - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
     restart: always
     labels:
-      com.docker.compose.service: "mqtt-dispatcher"
+      com.docker.compose.service: "mqtt_dispatcher"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       MQTT_HOST: ${MQTT_HOST}
@@ -431,7 +477,7 @@ services:
       - /dev/bus/usb:/dev/bus/usb
     restart: always
     labels:
-      com.docker.compose.service: "smsd-watchdog"
+      com.docker.compose.service: "smsd_watchdog"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       SMTP_HOST: ${SMTP_HOST}
@@ -459,7 +505,7 @@ services:
     volumes:
       - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
     labels:
-      com.docker.compose.service: "meter-notify"
+      com.docker.compose.service: "meter_notify"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       REDIS_HOST: ${REDIS_HOST}
@@ -489,7 +535,7 @@ services:
     volumes:
       - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
     labels:
-      com.docker.compose.service: "meter-alarm"
+      com.docker.compose.service: "meter_alarm"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
@@ -517,7 +563,7 @@ services:
       - ./db/conf.d/99-client.cnf:/etc/mysql/my.cnf:ro
     restart: always
     labels:
-      com.docker.compose.service: "meter-cron"
+      com.docker.compose.service: "meter_cron"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       REDIS_HOST: ${REDIS_HOST}
@@ -539,10 +585,13 @@ services:
     depends_on:
       web:
         condition: service_healthy
+      webapp_api:
+        condition: service_started
     ports:
       - "${HTTP_PORT:-80}:80"
     volumes:
       - ./openresty/lua/dnsbl_whitelist:/usr/local/openresty/lualib/dnsbl_whitelist
+      - webapp_dist:/usr/share/nginx/html/webapp:ro
     restart: always
     labels:
       com.docker.compose.service: "openresty"
@@ -595,7 +644,7 @@ services:
       - "${PROM_EXPORTER_PORT:-9101}:80"
     restart: always
     labels:
-      com.docker.compose.service: "prometheus-exporter"
+      com.docker.compose.service: "prometheus_exporter"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       MQTT_HOST: ${MQTT_HOST}
@@ -623,7 +672,7 @@ services:
     volumes:
       - firmware_release:/meterlogger/MeterLogger/release
     labels:
-      com.docker.compose.service: "firmware-sdk"
+      com.docker.compose.service: "firmware_sdk"
       app.git.commit: ${GIT_COMMIT:-unknown}
     environment:
       TZ: Europe/Copenhagen
@@ -655,7 +704,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 120s
     labels:
-      com.docker.compose.service: "firmware-builder"
+      com.docker.compose.service: "firmware_builder"
       app.git.commit: ${GIT_COMMIT:-unknown}
 
   firmware_watcher:
@@ -675,7 +724,7 @@ services:
       - firmware_builder
     restart: unless-stopped
     labels:
-      com.docker.compose.service: "firmware-watcher"
+      com.docker.compose.service: "firmware_watcher"
       app.git.commit: ${GIT_COMMIT:-unknown}
 
   firmware_flasher:
@@ -693,7 +742,7 @@ services:
       TZ: 'Europe/Copenhagen'
       GIT_COMMIT: ${GIT_COMMIT:-unknown}
     labels:
-      com.docker.compose.service: "firmware-flasher"
+      com.docker.compose.service: "firmware_flasher"
       app.git.commit: ${GIT_COMMIT:-unknown}
     tty: true
     stdin_open: true
@@ -707,7 +756,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     labels:
-      com.docker.compose.service: "docker-proxy"
+      com.docker.compose.service: "docker_proxy"
     environment:
       - CONTAINERS=1 # Enforces strict read-only access to container state specs
       - TIMEOUT_CONNECT=5s
@@ -720,3 +769,4 @@ volumes:
   firmware_release:
     name: firmware_release
   redis_data:
+  webapp_dist:
