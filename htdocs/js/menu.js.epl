@@ -287,6 +287,12 @@ function initNotificationsOverlay() {
 	document.body.appendChild(alarmBackdrop);
 	document.body.appendChild(alarmPanel);
 
+	function resetAlarmOverlayDragState() {
+		alarmPanel.style.transform = "";
+		alarmPanel.style.transition = "";
+		alarmBackdrop.style.opacity = "";
+	}
+
 	// 2. Open / Close helpers for notifications overlay
 	window.openNotificationsOverlay = function (opts) {
 		const normalized = typeof opts === "string" ? { key: opts } : (opts || {});
@@ -332,6 +338,7 @@ function initNotificationsOverlay() {
 			: "/alarms.html?embed=1");
 
 		if (typeof closeMenu === "function") closeMenu();
+		resetAlarmOverlayDragState();
 
 		if (alarmId && alarmFrame.contentWindow && alarmFrame.src && alarmFrame.src.includes("/alarms.html")) {
 			alarmFrame.contentWindow.postMessage({ type: "open-alarm-edit", alarmId: String(alarmId) }, "*");
@@ -346,6 +353,7 @@ function initNotificationsOverlay() {
 	};
 
 	window.closeAlarmOverlay = function () {
+		resetAlarmOverlayDragState();
 		alarmBackdrop.classList.remove("open");
 		alarmPanel.classList.remove("open");
 		if (!panel.classList.contains("open")) {
@@ -446,6 +454,18 @@ function initNotificationsOverlay() {
 			});
 		} else if (e.data.type === "alarm-overlay-closed") {
 			window.closeAlarmOverlay();
+		} else if (e.data.type === "alarm-overlay-drag") {
+			const dy = Math.min(0, Number(e.data.dy) || 0);
+			alarmPanel.style.transition = "none";
+			alarmPanel.style.transform = `translateY(${dy}px)`;
+			const fade = Math.max(0, 1 + dy / (alarmPanel.offsetHeight * 0.7 || 500));
+			alarmBackdrop.style.opacity = String(fade);
+		} else if (e.data.type === "alarm-overlay-drag-end") {
+			if (e.data.shouldClose) {
+				window.closeAlarmOverlay();
+			} else {
+				resetAlarmOverlayDragState();
+			}
 		} else if (e.data.type === "alarm-updated" || e.data.type === "alarm-deleted") {
 			if (iframe.contentWindow) {
 				iframe.contentWindow.postMessage(e.data, "*");

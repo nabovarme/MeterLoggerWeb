@@ -605,73 +605,113 @@ document.addEventListener('DOMContentLoaded', () => {
 		let dragCurrentY = 0;
 		let isDragging = false;
 		let didDrag = false;
+		let activeSource = null; // 'touch' | 'pointer'
 
-		handleArea.addEventListener('pointerdown', (e) => {
+		function beginDrag(clientY, source, e) {
 			if (overlay.classList.contains('hidden')) return;
-			e.preventDefault();
+			if (activeSource === 'touch' && source === 'pointer') return;
+			activeSource = source;
+			if (e && e.cancelable) e.preventDefault();
 			if (window.getSelection) window.getSelection().removeAllRanges();
-			dragStartY = e.clientY;
+			dragStartY = clientY;
 			dragCurrentY = 0;
 			isDragging = true;
 			didDrag = false;
 			if (!isEmbedded) sheet.style.transition = 'none';
 			handleArea.style.cursor = 'grabbing';
-			handleArea.setPointerCapture(e.pointerId);
-		});
+			if (source === 'pointer' && e && handleArea.setPointerCapture) {
+				try { handleArea.setPointerCapture(e.pointerId); } catch (_) {}
+			}
+		}
 
-		handleArea.addEventListener('pointermove', (e) => {
-			if (!isDragging) return;
-			const dy = e.clientY - dragStartY;
+		function moveDrag(clientY, source, e) {
+			if (!isDragging || activeSource !== source) return;
+			if (e && e.cancelable) e.preventDefault();
+			const dy = clientY - dragStartY;
 			if (dy < 0) {
 				didDrag = true;
 				dragCurrentY = dy;
-				if (!isEmbedded) {
+				if (isEmbedded) {
+					notifyParent({ type: 'alarm-overlay-drag', dy });
+				} else {
 					sheet.style.transform = `translateY(${dy}px)`;
 					const fade = Math.max(0, 1 + dy / (sheet.offsetHeight * 0.7));
 					overlay.style.opacity = String(fade);
 				}
 			} else {
 				dragCurrentY = 0;
-				if (!isEmbedded) {
+				if (isEmbedded) {
+					notifyParent({ type: 'alarm-overlay-drag', dy: 0 });
+				} else {
 					sheet.style.transform = 'translateY(0)';
 					overlay.style.opacity = '';
 				}
 			}
-		});
+		}
 
-		function endDrag(e) {
-			if (!isDragging) return;
+		function finishDrag(source, e) {
+			if (!isDragging || activeSource !== source) return;
 			isDragging = false;
+			activeSource = null;
 			sheet.style.transition = '';
 			handleArea.style.cursor = '';
-			if (e && handleArea.hasPointerCapture && handleArea.hasPointerCapture(e.pointerId)) {
-				handleArea.releasePointerCapture(e.pointerId);
+			if (source === 'pointer' && e && handleArea.hasPointerCapture && handleArea.hasPointerCapture(e.pointerId)) {
+				try { handleArea.releasePointerCapture(e.pointerId); } catch (_) {}
 			}
 
-			if (dragCurrentY < -90) {
-				sheet.style.transform = '';
-				overlay.style.opacity = '';
+			const shouldClose = dragCurrentY < -90;
+			sheet.style.transform = '';
+			overlay.style.opacity = '';
+
+			if (isEmbedded) {
+				notifyParent({ type: 'alarm-overlay-drag-end', dy: dragCurrentY, shouldClose });
+				if (shouldClose) closeOverlay();
+			} else if (shouldClose || !didDrag) {
 				closeOverlay();
-			} else {
-				sheet.style.transform = '';
-				overlay.style.opacity = '';
-				if (!didDrag) closeOverlay();
 			}
 			dragCurrentY = 0;
 			didDrag = false;
 		}
 
-		handleArea.addEventListener('pointerup', endDrag);
-		handleArea.addEventListener('pointercancel', endDrag);
+		handleArea.addEventListener('touchstart', (e) => {
+			if (!e.touches || !e.touches.length) return;
+			beginDrag(e.touches[0].clientY, 'touch', e);
+		}, { passive: false });
+
+		handleArea.addEventListener('touchmove', (e) => {
+			if (!e.touches || !e.touches.length) return;
+			moveDrag(e.touches[0].clientY, 'touch', e);
+		}, { passive: false });
+
+		handleArea.addEventListener('touchend', (e) => finishDrag('touch', e), { passive: false });
+		handleArea.addEventListener('touchcancel', (e) => finishDrag('touch', e), { passive: false });
+
+		handleArea.addEventListener('pointerdown', (e) => {
+			if (e.pointerType === 'touch') return;
+			beginDrag(e.clientY, 'pointer', e);
+		});
+
+		handleArea.addEventListener('pointermove', (e) => {
+			if (e.pointerType === 'touch') return;
+			moveDrag(e.clientY, 'pointer', e);
+		});
+
+		handleArea.addEventListener('pointerup', (e) => {
+			if (e.pointerType === 'touch') return;
+			finishDrag('pointer', e);
+		});
+
+		handleArea.addEventListener('pointercancel', (e) => {
+			if (e.pointerType === 'touch') return;
+			finishDrag('pointer', e);
+		});
+
 		handleArea.addEventListener('keydown', (e) => {
 			if (e.key === 'Enter' || e.key === ' ') {
 				e.preventDefault();
 				closeOverlay();
 			}
 		});
-		handleArea.addEventListener('touchmove', (e) => {
-			if (!overlay.classList.contains('hidden')) e.preventDefault();
-		}, { passive: false });
 	}
 
 	window.addEventListener('message', (e) => {
