@@ -30,6 +30,17 @@ function closeAllDrawers(exceptRow = null) {
 	});
 }
 
+function collapseAllAccordions(exceptRow = null) {
+	if (!expandedBucketKeys.size) return;
+	expandedBucketKeys.clear();
+	document.querySelectorAll('#list .swipe-row.is-expanded').forEach(row => {
+		if (exceptRow && row === exceptRow) return;
+		const bucketKey = row.dataset.bucketKey;
+		const olderCount = row.querySelectorAll('.history-item').length;
+		syncRowExpansion(row, bucketKey, olderCount);
+	});
+}
+
 function closeNotifications() {
 	if (isEmbedded && window.parent !== window) {
 		window.parent.postMessage('close-notifications', '*');
@@ -320,6 +331,12 @@ function syncRowExpansion(row, bucketKey, olderCount) {
 		morePill.textContent = isExpanded ? 'Hide older' : `+${olderCount} more`;
 	}
 
+	const cardHistoryBtn = row.querySelector('.card-history-btn');
+	if (cardHistoryBtn) {
+		cardHistoryBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+		cardHistoryBtn.textContent = isExpanded ? 'Hide all' : 'Show all';
+	}
+
 	const historyAction = row.querySelector('.history-action');
 	if (historyAction) {
 		historyAction.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
@@ -332,7 +349,14 @@ function toggleBucketAccordion(row, bucketKey, olderCount) {
 	if (expandedBucketKeys.has(bucketKey)) {
 		expandedBucketKeys.delete(bucketKey);
 	} else {
+		expandedBucketKeys.clear();
 		expandedBucketKeys.add(bucketKey);
+		document.querySelectorAll('#list .swipe-row.is-expanded').forEach(otherRow => {
+			if (otherRow === row) return;
+			const otherKey = otherRow.dataset.bucketKey;
+			const otherCount = otherRow.querySelectorAll('.history-item').length;
+			syncRowExpansion(otherRow, otherKey, otherCount);
+		});
 	}
 	syncRowExpansion(row, bucketKey, olderCount);
 }
@@ -403,7 +427,7 @@ async function loadNotifications() {
 	}
 }
 
-function createHistoryRow(olderItem, bucketKey, parentRow) {
+function createHistoryRow(olderItem) {
 	const entry = document.createElement('div');
 	entry.className = 'history-item';
 	entry.dataset.id = String(olderItem.id);
@@ -414,16 +438,7 @@ function createHistoryRow(olderItem, bucketKey, parentRow) {
 			<div class="history-item-time">${escapeHtml(olderItem.time_str || '')}</div>
 			<div class="history-item-body">${bodyHtml}</div>
 		</div>
-		<button type="button" class="history-item-delete" aria-label="Delete notification" title="Delete">&times;</button>
 	`;
-
-	const delBtn = entry.querySelector('.history-item-delete');
-	if (delBtn) {
-		delBtn.addEventListener('click', (e) => {
-			e.stopPropagation();
-			dismissSingleHistoryItem(olderItem.id, olderItem.alarm_id, bucketKey, parentRow, entry);
-		});
-	}
 
 	return entry;
 }
@@ -548,12 +563,17 @@ function createRow(item) {
 		? `<button type="button" class="more-count-pill" aria-expanded="false" title="Toggle older notifications for this meter/state">+${olderItems.length} more</button>`
 		: '';
 
+	const historyBtn = hasHistory
+		? `<button type="button" class="card-history-btn" aria-expanded="false">Show all</button>`
+		: '';
+
 	card.innerHTML = `
 		<div class="card-top">
 			<div class="title">${formattedTitle}</div>
 			<div class="card-meta">
 				${moreBadge}
 				<div class="time">${escapeHtml(item.time_str || '')}</div>
+				${historyBtn}
 				<button type="button" class="card-delete-btn" aria-label="Delete notification" title="Delete">&times;</button>
 			</div>
 		</div>
@@ -566,6 +586,14 @@ function createRow(item) {
 	const morePill = card.querySelector('.more-count-pill');
 	if (morePill) {
 		morePill.addEventListener('click', (e) => {
+			e.stopPropagation();
+			toggleBucketAccordion(row, bucketKey, olderItems.length);
+		});
+	}
+
+	const cardHistoryBtn = card.querySelector('.card-history-btn');
+	if (cardHistoryBtn) {
+		cardHistoryBtn.addEventListener('click', (e) => {
 			e.stopPropagation();
 			toggleBucketAccordion(row, bucketKey, olderItems.length);
 		});
@@ -607,7 +635,7 @@ function createRow(item) {
 	collapseInner.className = 'history-collapse-inner';
 	if (hasHistory) {
 		olderItems.forEach(olderItem => {
-			collapseInner.appendChild(createHistoryRow(olderItem, bucketKey, row));
+			collapseInner.appendChild(createHistoryRow(olderItem));
 		});
 	}
 	collapse.appendChild(collapseInner);
@@ -636,50 +664,6 @@ async function snoozeAlarm(authKey, seconds, card) {
 	} catch (e) {
 		status.textContent = 'Network error while snoozing.';
 	}
-}
-
-async function dismissSingleHistoryItem(id, alarmId, bucketKey, parentRow, entryEl) {
-	const idNum = Number(id);
-	latestFetchedItems = latestFetchedItems.filter(x => Number(x.id) !== idNum);
-
-	entryEl.style.opacity = '0';
-	setTimeout(() => {
-		entryEl.remove();
-		const remaining = latestFetchedItems.filter(x => getMeterBucketKey(x) === bucketKey);
-		if (remaining.length <= 1) {
-			expandedBucketKeys.delete(bucketKey);
-		}
-		if (parentRow && parentRow.isConnected) {
-			const olderCount = Math.max(0, remaining.length - 1);
-			const collapse = parentRow.querySelector('.history-collapse');
-			if (olderCount === 0 && collapse) {
-				collapse.remove();
-				parentRow.classList.remove('has-history', 'is-expanded');
-				const morePill = parentRow.querySelector('.more-count-pill');
-				if (morePill) morePill.remove();
-				const historyAction = parentRow.querySelector('.history-action');
-				if (historyAction) historyAction.remove();
-			} else {
-				syncRowExpansion(parentRow, bucketKey, olderCount);
-			}
-			const delBtn = parentRow.querySelector('.delete-action');
-			if (delBtn) {
-				delBtn.textContent = remaining.length > 1 ? `Delete (${remaining.length})` : 'Delete';
-			}
-		}
-	}, 180);
-
-	const payload = { id: idNum };
-	if (alarmId !== undefined && alarmId !== null && alarmId !== '') {
-		payload.alarm_id = Number(alarmId);
-	}
-
-	await fetch('/api/notifications', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		credentials: 'include',
-		body: JSON.stringify(payload)
-	});
 }
 
 async function dismissBucket(item, row) {
@@ -1020,11 +1004,17 @@ function escapeHtml(str) {
 document.addEventListener('click', (e) => {
 	if (e.target.closest('.edit-action, .history-action, .delete-action')) return;
 	closeAllDrawers();
+
+	if (e.target.closest('.history-collapse, .more-count-pill, .card-history-btn, .snooze-panel, a, input[type="range"]')) {
+		return;
+	}
+	collapseAllAccordions();
 });
 
 document.addEventListener('keydown', (e) => {
 	if (e.key === 'Escape') {
 		closeAllDrawers();
+		collapseAllAccordions();
 	}
 });
 
