@@ -30,7 +30,7 @@ sub handler {
 	my $dbh = Nabovarme::Db->my_connect
 		or return Apache2::Const::HTTP_SERVICE_UNAVAILABLE;
 
-	# GET: Fetch latest non-dismissed 'down' and latest 'up' notification per meter (serial)
+	# GET: Fetch non-dismissed notifications with per-meter/bucket counts
 	if ($r->method eq 'GET') {
 		my %query_args = map { split '=', $_, 2 } split '&', ($r->args // '');
 		my $requested_alarm_id = (defined $query_args{alarm_id} && $query_args{alarm_id} =~ /^\d+$/)
@@ -66,12 +66,13 @@ sub handler {
 		]);
 		$sth->execute($phone);
 
-		my @items;
-		my %seen_meter_buckets;
+		my @raw_rows;
+		my %bucket_counts;
 		my %detail_url_cache;
 
 		while (my $row = $sth->fetchrow_hashref) {
 			my $is_up = 0;
+			my $bucket_key;
 
 			if (defined $row->{alarm_id}) {
 				# Hide if alarm row was deleted
@@ -83,8 +84,7 @@ sub handler {
 
 				$is_up = (defined $row->{alarm_state} && $row->{alarm_state} == 0) ? 1 : 0;
 				my $bucket = $is_up ? 'up' : 'down';
-
-				next if $seen_meter_buckets{"$meter_key:$bucket"}++;
+				$bucket_key = "$meter_key:$bucket";
 
 				$row->{event_type} = $bucket;
 
@@ -93,9 +93,12 @@ sub handler {
 					$row->{snooze_auth_key} = undef;
 				}
 			} else {
-				$row->{event_type}      = 'other';
+				$bucket_key           = "single:" . $row->{id};
+				$row->{event_type}    = 'other';
 				$row->{snooze_auth_key} = undef;
 			}
+
+			$bucket_counts{$bucket_key}++;
 
 			# Derive detail_url on-the-fly from alarm templates (expanding $serial and $id)
 			my $detail_url;
@@ -128,11 +131,17 @@ sub handler {
 				}
 			}
 			$row->{detail_url} = $detail_url if defined $detail_url && $detail_url ne '';
+			$row->{_bucket_key} = $bucket_key;
 
 			delete $row->{joined_alarm_id};
 			delete $row->{down_message};
 			delete $row->{up_message};
-			push @items, $row;
+			push @raw_rows, $row;
+		}
+
+		for my $row (@raw_rows) {
+			my $bk = delete $row->{_bucket_key};
+			$row->{bucket_count} = $bucket_counts{$bk} || 1;
 		}
 
 		my $alarm_not_found = 0;
@@ -157,14 +166,14 @@ sub handler {
 
 		$r->print(encode_json({
 			success                => 1,
-			notifications          => \@items,
+			notifications          => \@raw_rows,
 			alarm_not_found        => $alarm_not_found ? JSON::true : JSON::false,
 			notification_not_found => $notif_not_found ? JSON::true : JSON::false,
 		}));
 		return Apache2::Const::OK;
 	}
 
-	# POST: Soft-delete single notification ({ id }) or all ({ all: true })
+	# POST: Soft-delete single notification ({ id }), batch ({ ids: [...] }), or all ({ all: true })
 	if ($r->method eq 'POST') {
 		my $body = '';
 		my $len = $r->headers_in->{'Content-Length'} || 0;
@@ -177,6 +186,23 @@ sub handler {
 				undef, $phone
 			);
 			$r->print(encode_json({ success => 1 }));
+			return Apache2::Const::OK;
+		}
+
+		if (ref $data->{ids} eq 'ARRAY' && @{ $data->{ids} }) {
+			my @valid_ids = grep { defined $_ && /^\d+$/ } @{ $data->{ids} };
+			unless (@valid_ids) {
+				$r->status(Apache2::Const::HTTP_BAD_REQUEST);
+				$r->print(encode_json({ success => 0, error => "Invalid ids" }));
+				return Apache2::Const::OK;
+			}
+
+			my $placeholders = join ',', ('?') x @valid_ids;
+			$dbh->do(
+				qq[UPDATE push_messages SET dismissed = 1 WHERE phone = ? AND dismissed = 0 AND id IN ($placeholders)],
+				undef, $phone, @valid_ids
+			);
+			$r->print(encode_json({ success => 1, dismissed => scalar(@valid_ids) }));
 			return Apache2::Const::OK;
 		}
 
