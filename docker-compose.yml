@@ -17,6 +17,8 @@ services:
     build:
       context: ./webapp
       dockerfile: Dockerfile
+    container_name: webapp_build
+    hostname: webapp-build
     volumes:
       - ./webapp:/app:ro
       - webapp_dist:/out
@@ -24,8 +26,7 @@ services:
       SRC_DIR: /app
       WORK_DIR: /tmp/src
       OUT_DIR: /out
-    profiles:
-      - build-only
+    restart: "no"
     labels:
       com.docker.compose.service: "webapp_build"
       app.git.commit: ${GIT_COMMIT:-unknown}
@@ -587,6 +588,8 @@ services:
         condition: service_healthy
       webapp_api:
         condition: service_started
+      webapp_build:
+        condition: service_completed_successfully
     ports:
       - "${HTTP_PORT:-80}:80"
     volumes:
