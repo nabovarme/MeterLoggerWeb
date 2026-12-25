@@ -157,7 +157,6 @@ document.addEventListener('DOMContentLoaded', () => {
 	const overlaySubtitle = document.getElementById('alarmOverlaySubtitle');
 	const overlayStatusMsg = document.getElementById('overlayStatusMsg');
 	const overlayForm = document.getElementById('alarmOverlayForm');
-	const closeOverlayBtn = document.getElementById('closeAlarmOverlayBtn');
 	const cancelOverlayBtn = document.getElementById('cancelAlarmOverlayBtn');
 	const deleteOverlayBtn = document.getElementById('overlayDeleteBtn');
 	const submitOverlayBtn = document.getElementById('overlaySubmitBtn');
@@ -588,7 +587,6 @@ document.addEventListener('DOMContentLoaded', () => {
 	}
 
 	if (addAlarmBtn) addAlarmBtn.addEventListener('click', openCreateOverlay);
-	if (closeOverlayBtn) closeOverlayBtn.addEventListener('click', closeOverlay);
 	if (cancelOverlayBtn) cancelOverlayBtn.addEventListener('click', closeOverlay);
 	if (overlay) {
 		overlay.addEventListener('click', (e) => {
@@ -596,11 +594,12 @@ document.addEventListener('DOMContentLoaded', () => {
 		});
 	}
 
-	// Drag up on bottom handle to close on touch/pointer devices
+	// Drag up on bottom handle to close on touch/pointer devices (and click/Enter/Space fallback)
 	if (handleArea && sheet && overlay) {
 		let dragStartY = 0;
 		let dragCurrentY = 0;
 		let isDragging = false;
+		let didDrag = false;
 
 		handleArea.addEventListener('pointerdown', (e) => {
 			if (overlay.classList.contains('hidden')) return;
@@ -609,7 +608,8 @@ document.addEventListener('DOMContentLoaded', () => {
 			dragStartY = e.clientY;
 			dragCurrentY = 0;
 			isDragging = true;
-			sheet.style.transition = 'none';
+			didDrag = false;
+			if (!isEmbedded) sheet.style.transition = 'none';
 			handleArea.style.cursor = 'grabbing';
 			handleArea.setPointerCapture(e.pointerId);
 		});
@@ -618,14 +618,19 @@ document.addEventListener('DOMContentLoaded', () => {
 			if (!isDragging) return;
 			const dy = e.clientY - dragStartY;
 			if (dy < 0) {
+				didDrag = true;
 				dragCurrentY = dy;
-				sheet.style.transform = `translateY(${dy}px)`;
-				const fade = Math.max(0, 1 + dy / (sheet.offsetHeight * 0.7));
-				overlay.style.opacity = String(fade);
+				if (!isEmbedded) {
+					sheet.style.transform = `translateY(${dy}px)`;
+					const fade = Math.max(0, 1 + dy / (sheet.offsetHeight * 0.7));
+					overlay.style.opacity = String(fade);
+				}
 			} else {
 				dragCurrentY = 0;
-				sheet.style.transform = 'translateY(0)';
-				overlay.style.opacity = '';
+				if (!isEmbedded) {
+					sheet.style.transform = 'translateY(0)';
+					overlay.style.opacity = '';
+				}
 			}
 		});
 
@@ -645,12 +650,20 @@ document.addEventListener('DOMContentLoaded', () => {
 			} else {
 				sheet.style.transform = '';
 				overlay.style.opacity = '';
+				if (!didDrag) closeOverlay();
 			}
 			dragCurrentY = 0;
+			didDrag = false;
 		}
 
 		handleArea.addEventListener('pointerup', endDrag);
 		handleArea.addEventListener('pointercancel', endDrag);
+		handleArea.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				closeOverlay();
+			}
+		});
 		handleArea.addEventListener('touchmove', (e) => {
 			if (!overlay.classList.contains('hidden')) e.preventDefault();
 		}, { passive: false });

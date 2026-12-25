@@ -466,16 +466,29 @@ function createRow(item) {
 		editAction.textContent = 'Edit alarm';
 		editAction.dataset.armed = '0';
 		bindActionTap(editAction, () => {
-			const targetUrl = `/alarms_detail.html?id=${encodeURIComponent(item.alarm_id)}`;
+			const alarmId = String(item.alarm_id);
+			const embedUrl = `/alarms.html?edit=${encodeURIComponent(alarmId)}&embed=1`;
+			const directUrl = `/alarms.html?edit=${encodeURIComponent(alarmId)}`;
+
+			if (isEmbedded && window.parent && window.parent !== window) {
+				try {
+					window.parent.postMessage({ type: 'open-alarm-overlay', alarmId, url: embedUrl }, '*');
+					return;
+				} catch (err) {
+					// Fallback if cross-origin prevents postMessage
+				}
+			}
+
 			try {
-				if (window.top && window.top !== window) {
-					window.top.location.href = targetUrl;
+				if (window.top && window.top !== window && typeof window.top.openAlarmOverlay === 'function') {
+					window.top.openAlarmOverlay({ alarmId, url: embedUrl });
 					return;
 				}
 			} catch (err) {
 				// Fallback if cross-origin prevents accessing window.top
 			}
-			window.location.href = targetUrl;
+
+			window.location.href = directUrl;
 		});
 	}
 

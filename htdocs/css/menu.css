@@ -170,9 +170,7 @@ body.notif-overlay-open #menu {
 #alarm-overlay-backdrop {
 	position: fixed;
 	inset: 0;
-	background: rgba(15, 23, 42, 0.42);
-	backdrop-filter: blur(6px);
-	-webkit-backdrop-filter: blur(6px);
+	background: rgba(15, 23, 42, 0.35);
 	z-index: 2147483645;
 	opacity: 0;
 	pointer-events: none;
@@ -191,8 +189,8 @@ body.notif-overlay-open #menu {
 	top: 0;
 	left: 0;
 	right: 0;
-	height: 88dvh;
-	max-height: 88vh;
+	height: 92dvh;
+	max-height: 92vh;
 	width: 100%;
 	max-width: 720px;
 	margin: 0 auto;

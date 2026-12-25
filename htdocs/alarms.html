@@ -62,102 +62,103 @@
 				<h2 id="alarmOverlayTitle">New alarm</h2>
 				<div id="alarmOverlaySubtitle" class="alarm-overlay-subtitle"></div>
 			</div>
-			<button type="button" id="closeAlarmOverlayBtn" class="overlay-close-btn" aria-label="Close">&times;</button>
 		</div>
 
 		<div id="overlayStatusMsg" class="status-msg" style="display:none;"></div>
 
-		<form id="alarmOverlayForm" class="alarm-overlay-body">
-			<input type="hidden" id="overlayAlarmId">
+		<form id="alarmOverlayForm" class="alarm-overlay-form">
+			<div class="alarm-overlay-body">
+				<input type="hidden" id="overlayAlarmId">
 
-			<div id="overlaySerialGroup" class="form-field">
-				<label for="overlaySerialSelect">Meter serial</label>
-				<select id="overlaySerialSelect" required>
-					<option value="">Loading serials...</option>
-				</select>
-			</div>
+				<div id="overlaySerialGroup" class="form-field">
+					<label for="overlaySerialSelect">Meter serial</label>
+					<select id="overlaySerialSelect" required>
+						<option value="">Loading serials...</option>
+					</select>
+				</div>
 
-			<label class="inline-check">
-				<input type="checkbox" id="overlayEnabled" checked>
-				Enabled
-			</label>
-
-			<div id="overlayAutoSection" class="form-field" style="display:none;">
 				<label class="inline-check">
-					<input type="checkbox" id="overlayIgnoreAutoUpdate">
-					Manual override
+					<input type="checkbox" id="overlayEnabled" checked>
+					Enabled
 				</label>
-				<div id="overlayIgnoreAutoHint" class="label-hint"></div>
-			</div>
 
-			<div class="form-field">
-				<label for="overlaySmsNotification">Alarm receiver</label>
-				<textarea id="overlaySmsNotification" rows="2" placeholder="+45..."></textarea>
-			</div>
-
-			<div class="form-field">
-				<label>Send via</label>
-				<div class="channels-group">
+				<div id="overlayAutoSection" class="form-field" style="display:none;">
 					<label class="inline-check">
-						<input type="checkbox" id="overlaySmsEnabled" checked>
-						SMS
+						<input type="checkbox" id="overlayIgnoreAutoUpdate">
+						Manual override
 					</label>
-					<label class="inline-check">
-						<input type="checkbox" id="overlayPushEnabled">
-						Web Push
+					<div id="overlayIgnoreAutoHint" class="label-hint"></div>
+				</div>
+
+				<div class="form-field">
+					<label for="overlaySmsNotification">Alarm receiver</label>
+					<textarea id="overlaySmsNotification" rows="2" placeholder="+45..."></textarea>
+				</div>
+
+				<div class="form-field">
+					<label>Send via</label>
+					<div class="channels-group">
+						<label class="inline-check">
+							<input type="checkbox" id="overlaySmsEnabled" checked>
+							SMS
+						</label>
+						<label class="inline-check">
+							<input type="checkbox" id="overlayPushEnabled">
+							Web Push
+						</label>
+					</div>
+				</div>
+
+				<div class="form-field condition-field-wrap">
+					<label for="overlayCondition">
+						Condition
+						<span class="label-hint">(type '@' to show template conditions)</span>
 					</label>
+					<textarea id="overlayCondition" rows="3" required placeholder="e.g. $flow < 2"></textarea>
+					<div id="overlayConditionPopup" class="condition-popup"></div>
 				</div>
-			</div>
 
-			<div class="form-field condition-field-wrap">
-				<label for="overlayCondition">
-					Condition
-					<span class="label-hint">(type '@' to show template conditions)</span>
-				</label>
-				<textarea id="overlayCondition" rows="3" required placeholder="e.g. $flow < 2"></textarea>
-				<div id="overlayConditionPopup" class="condition-popup"></div>
-			</div>
-
-			<div class="form-field">
-				<label>Active Window</label>
-				<div class="window-row">
-					<input type="time" id="overlayActiveFrom">
-					<span>→</span>
-					<input type="time" id="overlayActiveTo">
-				</div>
-				<div class="label-hint">Leave both empty for always active. Supports overnight windows (e.g. 22:00 → 06:00).</div>
-			</div>
-
-			<div class="form-field">
-				<label for="overlayTimezone">Timezone</label>
-				<input type="text" id="overlayTimezone" value="Europe/Copenhagen">
-			</div>
-
-			<div class="form-grid-2">
 				<div class="form-field">
-					<label for="overlayRepeat">Repeating (sec)</label>
-					<input type="number" id="overlayRepeat" min="0" value="0">
-					<div id="overlayNextAlarmHint" class="label-hint" style="display:none;"></div>
+					<label>Active Window</label>
+					<div class="window-row">
+						<input type="time" id="overlayActiveFrom">
+						<span>→</span>
+						<input type="time" id="overlayActiveTo">
+					</div>
+					<div class="label-hint">Leave both empty for always active. Supports overnight windows (e.g. 22:00 → 06:00).</div>
 				</div>
+
 				<div class="form-field">
-					<label for="overlayDefaultSnooze">Default snooze (sec)</label>
-					<input type="number" id="overlayDefaultSnooze" min="0" value="1800">
+					<label for="overlayTimezone">Timezone</label>
+					<input type="text" id="overlayTimezone" value="Europe/Copenhagen">
 				</div>
-			</div>
 
-			<div class="form-field">
-				<label for="overlayUpMessage">Up Message</label>
-				<textarea id="overlayUpMessage" rows="2"></textarea>
-			</div>
+				<div class="form-grid-2">
+					<div class="form-field">
+						<label for="overlayRepeat">Repeating (sec)</label>
+						<input type="number" id="overlayRepeat" min="0" value="0">
+						<div id="overlayNextAlarmHint" class="label-hint" style="display:none;"></div>
+					</div>
+					<div class="form-field">
+						<label for="overlayDefaultSnooze">Default snooze (sec)</label>
+						<input type="number" id="overlayDefaultSnooze" min="0" value="1800">
+					</div>
+				</div>
 
-			<div class="form-field">
-				<label for="overlayDownMessage">Down Message</label>
-				<textarea id="overlayDownMessage" rows="2"></textarea>
-			</div>
+				<div class="form-field">
+					<label for="overlayUpMessage">Up Message</label>
+					<textarea id="overlayUpMessage" rows="2"></textarea>
+				</div>
 
-			<div class="form-field">
-				<label for="overlayComment">Comment</label>
-				<textarea id="overlayComment" rows="2"></textarea>
+				<div class="form-field">
+					<label for="overlayDownMessage">Down Message</label>
+					<textarea id="overlayDownMessage" rows="2"></textarea>
+				</div>
+
+				<div class="form-field">
+					<label for="overlayComment">Comment</label>
+					<textarea id="overlayComment" rows="2"></textarea>
+				</div>
 			</div>
 
 			<div class="alarm-overlay-footer">

@@ -293,7 +293,6 @@ html, body {
 	justify-content: center;
 	padding: 0 12px 16px;
 	background: rgba(15, 23, 42, 0.42);
-	backdrop-filter: blur(4px);
 	opacity: 0;
 	transition: opacity 0.2s ease;
 }
@@ -309,6 +308,7 @@ html, body {
 .alarm-overlay-sheet {
 	width: 100%;
 	max-width: 680px;
+	height: 86dvh;
 	max-height: 86vh;
 	display: flex;
 	flex-direction: column;
@@ -332,6 +332,7 @@ html, body {
 	padding: 16px 20px;
 	border-bottom: 1px solid #e5e7eb;
 	background: #fafafa;
+	flex-shrink: 0;
 }
 
 .alarm-overlay-header h2 {
@@ -345,24 +346,19 @@ html, body {
 	margin-top: 2px;
 }
 
-.overlay-close-btn {
-	border: none;
-	background: transparent;
-	font-size: 24px;
-	line-height: 1;
-	color: #4b5563;
-	cursor: pointer;
-	padding: 2px 6px;
-	border-radius: 8px;
-}
-
-.overlay-close-btn:hover {
-	background: #e5e7eb;
+.alarm-overlay-form {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
 }
 
 .alarm-overlay-body {
-	padding: 16px 20px 20px;
+	padding: 16px 20px 12px;
 	overflow-y: auto;
+	flex: 1;
+	min-height: 0;
 }
 
 .form-field {
@@ -469,6 +465,7 @@ html, body {
 	margin: 12px 20px 0;
 	border-radius: 6px;
 	font-size: 13px;
+	flex-shrink: 0;
 }
 
 .status-success {
@@ -486,9 +483,10 @@ html, body {
 	justify-content: space-between;
 	align-items: center;
 	gap: 12px;
-	margin-top: 20px;
-	padding-top: 14px;
+	padding: 12px 20px;
 	border-top: 1px solid #e5e7eb;
+	background: #fff;
+	flex-shrink: 0;
 }
 
 .footer-right-actions {
@@ -497,9 +495,9 @@ html, body {
 	margin-left: auto;
 }
 
-/* Bottom drag handle (matches notifications sheet on touch devices) */
+/* Bottom drag handle (matches notifications sheet on all devices) */
 .alarm-overlay-handle-area {
-	display: none;
+	display: flex;
 	position: relative;
 	z-index: 2;
 	padding: 12px 0 18px;
@@ -523,19 +521,14 @@ html, body {
 	background: rgba(0, 0, 0, 0.22);
 }
 
-@media (hover: none) and (pointer: coarse) {
-	.overlay-close-btn {
-		display: none;
-	}
-
-	.alarm-overlay-handle-area {
-		display: flex;
-	}
-}
-
 /* Embedded mode (when loaded inside notifications overlay) */
+body.is-embedded,
 body.is-embedded .alarms-page {
+	height: 100%;
+	margin: 0;
 	padding: 0;
+	overflow: hidden;
+	background: transparent;
 }
 
 body.is-embedded .alarms-header,
@@ -546,7 +539,19 @@ body.is-embedded #alarmStatusBanner {
 }
 
 body.is-embedded .alarm-overlay {
+	position: relative;
+	inset: auto;
+	width: 100%;
+	height: 100%;
 	background: transparent;
-	backdrop-filter: none;
+	opacity: 1;
 	padding: 0;
+}
+
+body.is-embedded .alarm-overlay-sheet {
+	max-width: none;
+	height: 100%;
+	max-height: 100%;
+	border-radius: 0 0 16px 16px;
+	transform: none;
 }
