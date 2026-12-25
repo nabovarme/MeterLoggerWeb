@@ -1,0 +1,2137 @@
+METERLOGGERWEB - COMPLETE REACT MIGRATION PLAN
+================================================
+
+GOAL
+----
+
+Replace the existing Perl/Apache/mod_perl/Embperl frontend with
+React while retaining exactly the same functionality.
+
+This is a functional 1:1 migration.
+
+The React frontend must behave exactly like the old frontend.
+No features, workflows, validations, permissions or functionality
+may be removed or simplified.
+
+The existing Perl backend, database logic, MQTT integration,
+Redis integration, SMS handling and firmware functionality
+should be reused wherever possible.
+
+React replaces the frontend layer, not the business logic.
+
+
+1. ARCHITECTURE
+---------------
+
+Browser
+  |
+  v
+React frontend
+  |
+  | HTTP / JSON / CSV / binary downloads
+  v
+OpenResty
+  |
+  v
+Mojolicious API (webapp_api)
+  |
+  v
+Perl backend modules
+  |
+  +-- MariaDB
+  +-- Redis
+  +-- MQTT
+  +-- SMS
+  +-- Firmware files
+
+
+Backend responsibilities:
+
+- Session management
+- Authentication and authorization
+- HTTP routing
+- Input validation
+- API response formatting
+- Database access
+- Existing business logic
+- MQTT and Redis communication
+- Firmware operations
+
+Frontend responsibilities:
+
+- Pages and navigation
+- Forms and validation feedback
+- Tables and filters
+- Graphs and statistics
+- Dialogs and popups
+- Polling and automatic updates
+- User interaction
+- Error and status presentation
+
+
+2. BACKEND API BY FUNCTIONAL AREA
+---------------------------------
+
+
+2.1 AUTHENTICATION AND SESSION
+------------------------------
+
+Existing modules:
+
+- Nabovarme::SMSAuth
+- Nabovarme::Admin
+- webapp_api/api.pl
+
+Existing functionality:
+
+- SMS login
+- SMS code verification
+- auth_token cookie
+- Session validation
+- Session expiration
+- User information
+- Admin status
+- Admin groups
+- Logout
+- Access control
+
+API endpoints to implement:
+
+GET    /api/session
+       Return current session and user permissions.
+
+POST   /api/login
+       Start login process, if needed by the existing flow.
+
+POST   /api/sms_code
+       Verify SMS code, if needed by the existing flow.
+
+POST   /api/logout
+       Terminate session.
+
+The exact login endpoint contract must be based on the
+existing SMSAuth implementation.
+
+React pages/components:
+
+- LoginPage.jsx
+- SmsCodePage.jsx
+- SessionProvider.jsx
+- ProtectedRoute.jsx
+- AdminRoute.jsx
+- UserMenu.jsx
+- LoggedOutPage.jsx
+- AccessDeniedPage.jsx
+
+Requirements:
+
+- Remove hardcoded preview session.
+- Load session from /api/session.
+- Support loading, authenticated and unauthenticated states.
+- Preserve existing cookie behavior.
+- Preserve session expiration.
+- Preserve SMS authentication.
+- Preserve admin group permissions.
+- Enforce authorization in the backend.
+- Handle HTTP 401 and 403 correctly.
+
+Priority: CRITICAL.
+
+
+2.2 METER OVERVIEW
+------------------
+
+Existing backend:
+
+- Nabovarme::APIMeters
+
+Old frontend:
+
+- htdocs/index.html
+- htdocs/js/meters.js
+- htdocs/js/status_dashboard.js
+
+API endpoints:
+
+GET    /api/meters
+       Return meters and their current status.
+
+GET    /api/status
+       Docker container status through the existing Apache proxy.
+       Preserve the existing two-second cache behavior.
+
+React pages/components:
+
+- MetersPage.jsx
+- MeterTable.jsx
+- MeterCard.jsx
+- MeterStatus.jsx
+- MeterFilters.jsx
+- MeterSearch.jsx
+- MeterGroup.jsx
+- MeterActions.jsx
+
+Functionality:
+
+- List all accessible meters.
+- Display serial number.
+- Display meter name.
+- Display online/offline status.
+- Display alarm status.
+- Display valve status.
+- Display energy information.
+- Group meters.
+- Search meters.
+- Filter meters.
+- Sort meters.
+- Navigate to meter details.
+- Preserve user and admin group restrictions.
+
+Backend requirements:
+
+- Preserve existing meter access control.
+- Preserve sorting and grouping behavior.
+- Return all fields used by the old frontend.
+- Preserve /api/status proxy behavior.
+- Verify /api/status separately.
+
+Priority: HIGH.
+
+
+2.3 METER DETAILS
+-----------------
+
+Existing frontend:
+
+- htdocs/detail.js
+- Dynamic Embperl page detail.epl
+
+Existing backend:
+
+- Nabovarme::Data
+- Nabovarme::APIDataAcc
+- Nabovarme::APIAccount
+
+React pages/components:
+
+- MeterDetailPage.jsx
+- MeterHeader.jsx
+- MeterStatusPanel.jsx
+- MeterGraph.jsx
+- MeterStatistics.jsx
+- MeterHistory.jsx
+
+Functionality to preserve:
+
+- Meter information.
+- Current status.
+- Historical measurements.
+- Graphs.
+- Time range selection.
+- Graph interactions.
+- Tooltips.
+- Statistics.
+- Automatic updates.
+- Links to related information.
+
+The Embperl-generated HTML must be inspected as part of
+the migration. The JavaScript files alone are not sufficient
+to establish the complete behavior.
+
+Important backend distinction:
+
+/data/*             Nabovarme::Data
+/api/data_acc/*     Nabovarme::APIDataAcc
+
+These are separate handlers and must remain separate.
+
+Priority: HIGH.
+
+
+2.4 METER ACCOUNT AND ENERGY DATA
+---------------------------------
+
+Existing frontend:
+
+- htdocs/detail_acc.js
+- Dynamic Embperl page detail_acc.epl
+
+Existing backend:
+
+- Nabovarme::APIDataAcc
+- Nabovarme::APIAccount
+
+API endpoints:
+
+GET    /api/data_acc/{serial}/coarse
+       Return coarse historical measurement data.
+
+GET    /api/data_acc/{serial}/fine
+       Return fine historical measurement data.
+
+GET    /api/account/{serial}
+       Return account, energy and payment information.
+
+Important:
+
+The data endpoints return CSV, not JSON.
+
+React API client must support CSV responses.
+
+React pages/components:
+
+- MeterAccountPage.jsx
+- EnergyGraph.jsx
+- EnergySummary.jsx
+- ConsumptionStatistics.jsx
+- PaymentHistory.jsx
+- PaymentAnnotation.jsx
+- GraphRangeSelector.jsx
+
+Functionality:
+
+- Fetch coarse CSV data.
+- Fetch fine CSV data.
+- Parse timestamps.
+- Merge coarse and fine datasets.
+- Display historical graph.
+- Display energy consumption.
+- Calculate consumption for selected period.
+- Display average power.
+- Display remaining kWh.
+- Display account information.
+- Display payment history.
+- Display payment annotations in graph.
+- Navigate from graph annotation to payment.
+- Filter payment history by graph time range.
+- Automatic update every 60 seconds.
+
+Priority: VERY HIGH.
+
+
+2.5 ALARMS
+----------
+
+Existing backend:
+
+- Nabovarme::APIAlarms
+- Nabovarme::APIAlarmDetail
+- Nabovarme::APIAlarmTemplates
+- Nabovarme::APISnooze
+
+Old frontend:
+
+- htdocs/alarms.html
+- htdocs/alarms_detail.html
+- htdocs/js/alarms.js
+- htdocs/js/alarms_detail.js
+- htdocs/js/scroll_manager_alarms.js
+- htdocs/snooze.html
+
+API endpoints:
+
+GET    /api/alarms
+       List alarms.
+
+POST   /api/alarms
+       Create alarm.
+
+GET    /api/alarm_detail?id={id}
+       Get alarm details.
+
+POST   /api/alarm_detail?id={id}
+       Update alarm using the legacy POST method.
+
+PUT    /api/alarm_detail?id={id}
+       Support only if required by the new API contract.
+
+DELETE /api/alarm_detail?id={id}
+       Delete alarm.
+
+GET    /api/alarm_templates
+       List alarm templates.
+
+GET    /api/snooze/{auth_key}
+       Get snooze status/access information.
+
+GET    /api/snooze/{auth_key}/{seconds}
+       Perform snooze.
+
+Important:
+
+- The old API uses /api/alarm_detail?id={id}.
+- The current React API client uses /api/alarms/{id}.
+- Preserve the old URL and query parameter contract.
+- The snooze parameter is an authorization key, not a serial number.
+- Preserve the public SnoozeAPIPath exception.
+
+React pages/components:
+
+- AlarmsPage.jsx
+- AlarmDetailPage.jsx
+- AlarmSheet.jsx
+- AlarmForm.jsx
+- AlarmConditionEditor.jsx
+- AlarmRecipients.jsx
+- AlarmTemplatesPage.jsx
+- AlarmTemplateSelector.jsx
+- SnoozeDialog.jsx
+- AlarmHistory.jsx
+
+Functionality:
+
+- List alarms.
+- Display alarm status.
+- Create alarms.
+- Edit alarms.
+- Delete alarms.
+- Enable and disable alarms.
+- Select meter.
+- Configure alarm conditions.
+- Configure recipients.
+- Configure comments.
+- Configure repeat behavior.
+- Configure snooze.
+- Select alarm templates.
+- Preserve validation.
+- Preserve authorization.
+- Preserve existing alarm behavior and side effects.
+
+Backend must remain responsible for alarm rules.
+
+Priority: VERY HIGH.
+
+
+2.6 NOTIFICATIONS
+-----------------
+
+Existing backend:
+
+- Nabovarme::APINotifications
+- Nabovarme::APIPushSubscribe
+- Nabovarme::APIVapidKey
+- Existing push implementation
+
+Old frontend:
+
+- htdocs/notifications.html
+- htdocs/js/notifications.js
+- htdocs/js/push_prompt.js
+- htdocs/service-worker.js
+- htdocs/manifest.json
+
+API endpoints:
+
+GET    /api/notifications
+       Get notifications.
+
+POST   /api/notifications
+       Dismiss notifications.
+       Preserve the existing payload and behavior.
+
+POST   /api/subscribe_push
+       Register browser push subscription.
+
+GET    /api/vapid_key
+       Get public VAPID key.
+
+React pages/components:
+
+- NotificationsPage.jsx
+- NotificationCard.jsx
+- NotificationActions.jsx
+- NotificationBadge.jsx
+- PushPermissionPrompt.jsx
+- PushSubscriptionManager.jsx
+
+Functionality:
+
+- List active notifications.
+- Display title and message.
+- Display timestamp.
+- Display notification count.
+- Open related meter or alarm.
+- Dismiss individual notification.
+- Dismiss all notifications.
+- Update notification count.
+- Request browser push permission.
+- Register push subscription.
+- Preserve service worker functionality.
+- Handle denied browser permissions.
+
+Backend requirements:
+
+- Preserve notification visibility rules.
+- Preserve dismissal behavior.
+- Preserve subscription storage.
+- Preserve endpoint, p256dh and auth fields.
+- Preserve VAPID configuration.
+
+Priority: HIGH.
+
+
+2.7 NOTIFICATION SETTINGS
+-------------------------
+
+Existing backend:
+
+- Nabovarme::APINotificationSettings
+
+Old frontend:
+
+- htdocs/notification_settings.html
+- htdocs/js/notification_settings.js
+
+API endpoints:
+
+GET    /api/notification_settings
+       Get notification settings.
+
+POST   /api/notification_settings
+       Update notification settings.
+
+PUT    /api/notification_settings
+       Support if required by the existing contract.
+
+React pages/components:
+
+- NotificationSettingsPage.jsx
+- NotificationSettingsForm.jsx
+- GlobalNotificationSettings.jsx
+- AlarmNotificationSettings.jsx
+
+Functionality:
+
+- Display existing settings.
+- Enable/disable global notifications.
+- Configure SMS settings.
+- Configure push settings.
+- Configure alarm notification settings.
+- Save changes.
+- Display success and errors.
+- Reload saved settings.
+
+Backend requirements:
+
+- Preserve existing settings behavior.
+- Preserve updates to related alarms.
+- Preserve automatic alarm behavior.
+- Preserve authorization.
+
+Priority: HIGH.
+
+
+2.8 NETWORK TREE
+----------------
+
+Existing backend:
+
+- Nabovarme::APIMetersNetworkTree
+- Nabovarme::NetworkData
+
+Old frontend:
+
+- htdocs/network.html
+- htdocs/js/network.js
+
+API endpoint:
+
+GET    /api/meters/network_tree
+       Return network tree.
+
+Additional backend endpoint:
+
+GET    /network_data/*
+       Existing Nabovarme::NetworkData handler.
+       Exact paths and response contract must be verified.
+
+React pages/components:
+
+- NetworkTreePage.jsx
+- NetworkTree.jsx
+- NetworkTreeNode.jsx
+- NetworkMeterNode.jsx
+- NetworkRouterNode.jsx
+- NetworkTreeControls.jsx
+
+Functionality:
+
+- Display network hierarchy.
+- Display routers and meters.
+- Display parent/child relationships.
+- Display root nodes.
+- Display meter information.
+- Preserve sorting.
+- Open meter details.
+- Handle missing parents and routers.
+- Preserve any additional network data used by the old page.
+
+Backend must preserve existing mesh relationship logic.
+
+Priority: MEDIUM/HIGH.
+
+
+2.9 WIFI MESH, RSSI AND SCANNING
+--------------------------------
+
+Existing backend:
+
+- Nabovarme::APIWiFiMeshRSSI
+- Nabovarme::APIWiFiScan
+- Nabovarme::APIWiFiScanRequest
+
+Old frontend:
+
+- htdocs/js/map_popup.js
+- htdocs/js/network_popup.js
+- htdocs/js/network.js
+
+API endpoints:
+
+GET    /api/wifi_mesh_rssi/{serial}
+       Get mesh and RSSI information.
+
+GET    /api/wifi_scan/{serial}
+       Get latest Wi-Fi scan.
+
+POST   /api/wifi_scan_request/{serial}
+       Request Wi-Fi scan.
+
+The existing handler uses POST for scan requests.
+Preserve its current wait, queue and response behavior.
+
+React pages/components:
+
+- WifiMeshPage.jsx
+- WifiSignalMap.jsx
+- WifiScanDialog.jsx
+- WifiScanResults.jsx
+- WifiNetworkNode.jsx
+- WifiConnectionDetails.jsx
+
+Functionality:
+
+- Display mesh connections.
+- Display RSSI.
+- Display signal information.
+- Display Wi-Fi scan results.
+- Request new scan.
+- Display pending scan.
+- Display completed scan.
+- Refresh results.
+- Display connection errors.
+- Navigate to meter details.
+
+Backend requirements:
+
+- Preserve serial validation.
+- Preserve authorization.
+- Preserve Redis/MQTT communication.
+- Preserve scan request behavior.
+- Distinguish pending and completed scans.
+
+Priority: MEDIUM/HIGH.
+
+
+2.10 WIFI CONFIGURATION AND TEST
+--------------------------------
+
+Existing backend:
+
+- Nabovarme::APIWiFiUpdate
+- Nabovarme::APIWiFiTest
+- Nabovarme::APIWiFiPending
+
+Old frontend:
+
+- htdocs/update_wifi.html
+- htdocs/js/update_wifi.js
+- htdocs/wifi_pending.html
+- htdocs/js/wifi_pending.js
+
+API endpoints:
+
+GET    /api/wifi_update
+       Get existing Wi-Fi update information.
+
+POST   /api/wifi_update
+       Send Wi-Fi configuration.
+
+POST   /api/wifi_test
+       Start Wi-Fi test.
+
+GET    /api/wifi_test?command_id=...&serial=...
+       Poll Wi-Fi test result.
+
+GET    /api/wifi_pending
+       List pending Wi-Fi operations.
+
+React pages/components:
+
+- WifiUpdatePage.jsx
+- WifiTestPage.jsx
+- WifiPendingPage.jsx
+- WifiCredentialsForm.jsx
+- WifiCommandStatus.jsx
+- WifiTestResult.jsx
+
+Functionality:
+
+- Select meter.
+- Enter SSID.
+- Enter password.
+- Send configuration.
+- Start Wi-Fi test.
+- Poll using command_id.
+- Display pending status.
+- Display success or failure.
+- Display pending operations.
+- Search and filter pending operations.
+- Preserve validation and error messages.
+
+Backend requirements:
+
+- Preserve MQTT command format.
+- Preserve Redis queue behavior.
+- Preserve authorization.
+- Preserve timeout behavior.
+- Preserve command state transitions.
+- Polling must not execute commands again.
+
+Priority: MEDIUM/HIGH.
+
+
+2.11 PENDING PAYMENTS
+---------------------
+
+Existing backend:
+
+- Nabovarme::APIPaymentsPending
+
+Old frontend:
+
+- htdocs/payments_pending.html
+- htdocs/js/payments_pending.js
+- htdocs/js/search_payments_pending.js
+
+API endpoint:
+
+GET    /api/payments_pending
+       List pending payment-related meter operations.
+
+React pages/components:
+
+- PaymentsPendingPage.jsx
+- PaymentsTable.jsx
+- PaymentSearch.jsx
+- PaymentFilters.jsx
+- PaymentDetails.jsx
+
+Functionality:
+
+- Display pending items.
+- Preserve existing columns.
+- Search.
+- Filter.
+- Sort.
+- Navigate to meter/account.
+- Preserve date and amount formatting.
+
+Backend remains responsible for payment status.
+
+Priority: MEDIUM.
+
+
+2.12 SENT SMS AND PUSH MESSAGES
+-------------------------------
+
+Existing backend:
+
+- Nabovarme::APISMSSent
+
+Old frontend:
+
+- htdocs/sms_sent.html
+- htdocs/js/sms_sent.js
+- htdocs/js/search_sms_sent.js
+
+API endpoint:
+
+GET    /api/sms_sent
+       List sent messages.
+
+React pages/components:
+
+- SmsSentPage.jsx
+- MessageHistoryTable.jsx
+- MessageSearch.jsx
+- MessageFilters.jsx
+
+Functionality:
+
+- Display sent SMS.
+- Display push messages.
+- Display recipient.
+- Display message.
+- Display timestamp.
+- Search.
+- Filter.
+- Preserve user and admin group restrictions.
+- Preserve masking of SMS verification codes.
+
+Priority: MEDIUM.
+
+
+2.13 FIRMWARE OTA AND REBUILD
+-----------------------------
+
+Existing backend:
+
+- Nabovarme::APIOtaFirmware
+- Nabovarme::APIFirmwareRebuild
+- Nabovarme::APIFirmwareRebuildProgress
+
+Old frontend:
+
+- Firmware-related functionality.
+- htdocs/flasher/index.html
+- Firmware files under htdocs/flasher/firmware/
+
+Actual Apache API endpoints:
+
+GET    /api/ota_firmware
+       Download firmware binary.
+       PublicAccess: no SMS login required.
+
+POST   /api/rebuild
+       Start firmware rebuild.
+       Requires login and admin access.
+
+GET    /api/rebuild_progress
+       Get rebuild status.
+       Requires login and admin access.
+
+Important:
+
+The actual Apache paths are /api/rebuild and
+/api/rebuild_progress.
+
+Do not use the previously proposed names:
+
+- /api/firmware_rebuild
+- /api/firmware_rebuild_progress
+
+React pages/components:
+
+- FirmwarePage.jsx
+- FirmwareRebuildForm.jsx
+- FirmwareRebuildProgress.jsx
+- FirmwareDownload.jsx
+- FirmwareVersionSelector.jsx
+
+Functionality:
+
+- Select meter.
+- Select firmware version.
+- Select OTA slot.
+- Start rebuild.
+- Display batch ID.
+- Poll rebuild progress.
+- Display errors.
+- Download firmware binary.
+- Preserve filename.
+- Preserve binary response.
+- Preserve firmware validation.
+
+Backend requirements:
+
+- Preserve serial validation.
+- Preserve slot validation.
+- Preserve version validation.
+- Preserve meter existence checks.
+- Preserve firmware paths.
+- Preserve latest version behavior.
+- Preserve Range support.
+- Preserve Redis rebuild queue and status.
+- Preserve login and admin restrictions on rebuild endpoints.
+- Preserve public access to OTA download with existing validation.
+
+Priority: MEDIUM/HIGH.
+
+
+2.14 FIRMWARE FLASHER
+---------------------
+
+Existing frontend:
+
+- htdocs/flasher/index.html
+
+Apache access rule:
+
+- /flasher is listed in UserAdminAccess.
+- Requires login and admin access.
+
+React page/components:
+
+- FirmwareFlasherPage.jsx
+- SerialPortSelector.jsx
+- FirmwareImageSelector.jsx
+- FlashProgress.jsx
+- FlashLog.jsx
+
+Functionality to inspect and preserve:
+
+- Web Serial API.
+- Serial port selection.
+- Device connection.
+- Firmware selection.
+- Flash sequence.
+- Progress.
+- Error handling.
+- Logs.
+- Device restart.
+- Completion status.
+
+The flasher can be integrated into React or retained as a
+separate page under the same navigation.
+
+Priority: MEDIUM.
+
+
+2.15 LED DECODER
+----------------
+
+Existing frontend:
+
+- htdocs/led_decoder/index.html
+
+React page:
+
+- LedDecoderPage.jsx
+
+Functionality:
+
+- Preserve LED input.
+- Preserve decoding logic.
+- Preserve status indicators.
+- Preserve explanations.
+- Preserve interactive steps.
+- Preserve help text.
+
+No dedicated Perl API module has been identified.
+
+Priority: LOW/MEDIUM.
+
+
+2.16 SNOOZE
+-----------
+
+Existing frontend:
+
+- htdocs/snooze.html
+
+Existing backend:
+
+- Nabovarme::APISnooze
+
+Apache access rules:
+
+- /snooze.html is excluded from normal SMSAuth.
+- /api/snooze is excluded from normal SMSAuth.
+- The snooze API uses its own snooze authorization key.
+
+API endpoints:
+
+GET    /api/snooze/{auth_key}
+       Get snooze information.
+
+GET    /api/snooze/{auth_key}/{seconds}
+       Set snooze duration.
+
+React page/components:
+
+- SnoozePage.jsx
+- SnoozeDialog.jsx
+
+Functionality:
+
+- Preserve existing snooze links.
+- Preserve authorization key handling.
+- Preserve duration selection.
+- Preserve authorization.
+- Preserve response messages.
+- Preserve external/direct URL behavior.
+
+Priority: MEDIUM.
+
+
+2.17 QR AND MOBILEPAY
+---------------------
+
+Existing backend:
+
+- Nabovarme::QR
+
+Apache route:
+
+GET    /qr/*
+       Existing QR handler.
+
+Apache configuration:
+
+- QRPath = /qr
+- QRMobilePayReceiver = 96079
+- QRLatexTemplateName = template.tex
+
+Functionality:
+
+- Preserve QR generation.
+- Preserve MobilePay receiver configuration.
+- Preserve template behavior.
+- Inspect actual query parameters and response format.
+
+This functionality must not be lost simply because it is
+not one of the 23 API modules.
+
+Priority: VERIFY.
+
+
+2.18 ERROR PAGES
+----------------
+
+Existing frontend:
+
+- htdocs/404.html
+- htdocs/503.html
+- htdocs/backend_down.html
+- htdocs/blocked_ip.html
+- htdocs/logged_out.html
+
+Apache error handling:
+
+404 -> /404.html
+500 -> /500.epl
+503 -> /503.html
+
+React pages:
+
+- NotFoundPage.jsx
+- ServiceUnavailablePage.jsx
+- BackendDownPage.jsx
+- BlockedIpPage.jsx
+- LoggedOutPage.jsx
+
+Some errors may remain server-generated rather than
+being handled by React.
+
+Priority: MEDIUM.
+
+
+3. COMPLETE REACT PAGE LIST
+---------------------------
+
+Authentication:
+
+- LoginPage.jsx
+- SmsCodePage.jsx
+- LoggedOutPage.jsx
+- AccessDeniedPage.jsx
+
+Meters:
+
+- MetersPage.jsx
+- MeterDetailPage.jsx
+- MeterAccountPage.jsx
+
+Alarms:
+
+- AlarmsPage.jsx
+- AlarmDetailPage.jsx
+- AlarmTemplatesPage.jsx
+- SnoozePage.jsx
+
+Notifications:
+
+- NotificationsPage.jsx
+- NotificationSettingsPage.jsx
+
+Network:
+
+- NetworkTreePage.jsx
+- WifiMeshPage.jsx
+
+Wi-Fi:
+
+- WifiUpdatePage.jsx
+- WifiPendingPage.jsx
+- WifiTestPage.jsx
+
+Administration:
+
+- PaymentsPendingPage.jsx
+- SmsSentPage.jsx
+- FirmwarePage.jsx
+
+Tools:
+
+- FirmwareFlasherPage.jsx
+- LedDecoderPage.jsx
+
+Errors:
+
+- NotFoundPage.jsx
+- ServiceUnavailablePage.jsx
+- BackendDownPage.jsx
+- BlockedIpPage.jsx
+
+
+4. SHARED REACT COMPONENTS
+--------------------------
+
+Layout:
+
+- ShellLayout.jsx
+- PageHeader.jsx
+- Navigation.jsx
+- UserMenu.jsx
+
+Authentication:
+
+- SessionProvider.jsx
+- ProtectedRoute.jsx
+- AdminRoute.jsx
+
+Common:
+
+- DataTable.jsx
+- SearchInput.jsx
+- FilterBar.jsx
+- LoadingState.jsx
+- ErrorState.jsx
+- ConfirmDialog.jsx
+- Modal.jsx
+- Toast.jsx
+- DateRangePicker.jsx
+- PollingStatus.jsx
+- MeterSelector.jsx
+- SerialLink.jsx
+
+Graphs:
+
+- MeterGraph.jsx
+- GraphLegend.jsx
+- GraphTooltip.jsx
+- GraphRangeSelector.jsx
+- EnergySummary.jsx
+- PaymentAnnotation.jsx
+
+Alarms:
+
+- AlarmForm.jsx
+- AlarmConditionEditor.jsx
+- AlarmRecipients.jsx
+- AlarmTemplateSelector.jsx
+- SnoozeDialog.jsx
+
+Notifications:
+
+- NotificationCard.jsx
+- NotificationBadge.jsx
+- PushPermissionPrompt.jsx
+
+
+5. SUGGESTED REACT DIRECTORY STRUCTURE
+--------------------------------------
+
+webapp/
+  src/
+    api/
+      client.js
+      session.js
+      meters.js
+      alarms.js
+      notifications.js
+      network.js
+      wifi.js
+      payments.js
+      sms.js
+      firmware.js
+
+    auth/
+      SessionProvider.jsx
+      ProtectedRoute.jsx
+      AdminRoute.jsx
+
+    components/
+      layout/
+      common/
+      meters/
+      alarms/
+      notifications/
+      network/
+      wifi/
+      graphs/
+
+    pages/
+      auth/
+      meters/
+      alarms/
+      notifications/
+      network/
+      wifi/
+      payments/
+      sms/
+      firmware/
+      tools/
+      errors/
+
+    hooks/
+      usePolling.js
+      useSession.js
+      useMeter.js
+
+    utils/
+      dates.js
+      formatting.js
+      csv.js
+
+    App.jsx
+    main.jsx
+    styles.css
+
+The existing esbuild setup can be retained.
+
+
+6. BACKEND IMPLEMENTATION STRUCTURE
+-----------------------------------
+
+Suggested structure:
+
+webapp_api/
+  api.pl
+
+  routes/
+    session.pl
+    meters.pl
+    meter_detail.pl
+    alarms.pl
+    notifications.pl
+    notification_settings.pl
+    network.pl
+    wifi.pl
+    payments.pl
+    sms.pl
+    firmware.pl
+    tools.pl
+    qr.pl
+
+  services/
+    SessionService.pm
+    MeterService.pm
+    AlarmService.pm
+    NotificationService.pm
+    NetworkService.pm
+    WiFiService.pm
+    PaymentService.pm
+    FirmwareService.pm
+
+The route layer should handle Mojolicious HTTP requests.
+
+The service layer should contain reusable business logic.
+
+Existing Nabovarme::API modules are Apache/mod_perl handlers
+and may depend on the Apache request object.
+
+They cannot necessarily be called directly from Mojolicious.
+
+Preferred approach:
+
+1. Separate business logic from Apache request handling.
+2. Keep SQL and business rules in Perl.
+3. Reuse shared service functions.
+4. Implement thin Mojolicious route adapters.
+5. Keep the old Apache frontend working during migration.
+
+Avoid rewriting business logic unnecessarily.
+
+
+7. COMPLETE APACHE TO MOJOLICIOUS ROUTE MAPPING
+------------------------------------------------
+
+The supplied Apache configuration confirms the actual
+Perl response handler mappings for all 23 API modules.
+
+Apache URL                    Perl response handler
+----------------------------  ------------------------------------------
+/api/data_acc                 Nabovarme::APIDataAcc
+/api/meters                   Nabovarme::APIMeters
+/api/meters/network_tree      Nabovarme::APIMetersNetworkTree
+/api/account                  Nabovarme::APIAccount
+/api/alarms                   Nabovarme::APIAlarms
+/api/alarm_detail              Nabovarme::APIAlarmDetail
+/api/alarm_templates           Nabovarme::APIAlarmTemplates
+/api/snooze                   Nabovarme::APISnooze
+/api/payments_pending          Nabovarme::APIPaymentsPending
+/api/wifi_pending              Nabovarme::APIWiFiPending
+/api/wifi_scan                 Nabovarme::APIWiFiScan
+/api/wifi_scan_request         Nabovarme::APIWiFiScanRequest
+/api/wifi_test                 Nabovarme::APIWiFiTest
+/api/wifi_update               Nabovarme::APIWiFiUpdate
+/api/wifi_mesh_rssi            Nabovarme::APIWiFiMeshRSSI
+/api/notifications             Nabovarme::APINotifications
+/api/notification_settings     Nabovarme::APINotificationSettings
+/api/sms_sent                  Nabovarme::APISMSSent
+/api/rebuild                   Nabovarme::APIFirmwareRebuild
+/api/rebuild_progress          Nabovarme::APIFirmwareRebuildProgress
+/api/ota_firmware              Nabovarme::APIOtaFirmware
+/api/vapid_key                 Nabovarme::APIVapidKey
+/api/subscribe_push             Nabovarme::APIPushSubscribe
+
+
+7.1 COMPLETE ROUTE TABLE
+------------------------
+
+Apache URL                    Mojolicious URL
+----------------------------  ------------------------------------------
+/api/data_acc                 /api/data_acc/:serial/:option
+/api/meters                   /api/meters
+/api/meters/network_tree      /api/meters/network_tree
+/api/account                  /api/account/:serial
+/api/alarms                   /api/alarms
+/api/alarm_detail              /api/alarm_detail?id=...
+/api/alarm_templates           /api/alarm_templates
+/api/snooze                   /api/snooze/:auth_key[/:seconds]
+/api/payments_pending          /api/payments_pending
+/api/wifi_pending              /api/wifi_pending
+/api/wifi_scan                 /api/wifi_scan/:serial
+/api/wifi_scan_request         /api/wifi_scan_request/:serial
+/api/wifi_test                 /api/wifi_test
+/api/wifi_update               /api/wifi_update
+/api/wifi_mesh_rssi            /api/wifi_mesh_rssi/:serial
+/api/notifications             /api/notifications
+/api/notification_settings     /api/notification_settings
+/api/sms_sent                  /api/sms_sent
+/api/rebuild                   /api/rebuild
+/api/rebuild_progress          /api/rebuild_progress
+/api/ota_firmware              /api/ota_firmware
+/api/vapid_key                 /api/vapid_key
+/api/subscribe_push             /api/subscribe_push
+
+
+7.2 HTTP METHODS
+----------------
+
+SESSION
+
+GET     /api/session
+
+AUTHENTICATION
+
+POST    /api/login
+POST    /api/sms_code
+POST    /api/logout
+
+METERS
+
+GET     /api/meters
+GET     /api/meters/network_tree
+GET     /api/account/:serial
+
+METER DATA
+
+GET     /api/data_acc/:serial/:option
+GET     /data/*path
+GET     /last_energy.epl
+
+ALARMS
+
+GET     /api/alarms
+POST    /api/alarms
+GET     /api/alarm_detail
+POST    /api/alarm_detail
+PUT     /api/alarm_detail
+DELETE  /api/alarm_detail
+GET     /api/alarm_templates
+GET     /api/snooze/:auth_key
+GET     /api/snooze/:auth_key/:seconds
+
+NOTIFICATIONS
+
+GET     /api/notifications
+POST    /api/notifications
+GET     /api/notification_settings
+POST    /api/notification_settings
+PUT     /api/notification_settings
+POST    /api/subscribe_push
+GET     /api/vapid_key
+
+ADMINISTRATION
+
+GET     /api/payments_pending
+GET     /api/sms_sent
+
+WI-FI
+
+GET     /api/wifi_pending
+GET     /api/wifi_scan/:serial
+POST    /api/wifi_scan_request/:serial
+GET     /api/wifi_mesh_rssi/:serial
+GET     /api/wifi_test
+POST    /api/wifi_test
+GET     /api/wifi_update
+POST    /api/wifi_update
+
+FIRMWARE
+
+POST    /api/rebuild
+GET     /api/rebuild_progress
+GET     /api/ota_firmware
+
+OTHER BACKEND
+
+GET     /api/status
+GET     /qr/*
+GET     /network_data/*
+
+The methods and parameters for /data/*, /last_energy.epl,
+ /qr/* and /network_data/* must be verified against the
+actual old handlers.
+
+This is a list of existing entry points, not a replacement
+request/response contract.
+
+
+7.3 GLOBAL APACHE AUTHENTICATION
+-------------------------------
+
+The Apache configuration contains:
+
+    <Location />
+        SetHandler perl-script
+        PerlFixupHandler Nabovarme::Redirect
+        PerlAccessHandler Nabovarme::SMSAuth
+    </Location>
+
+This means SMSAuth is applied globally, including requests
+handled by more specific PerlResponseHandler locations.
+
+The global access control must be reproduced in Mojolicious.
+
+SMSAuth checks exceptions in this order:
+
+1. SnoozePagePath
+2. SnoozeAPIPath
+3. PublicAccess
+4. Normal SMS authentication
+
+If the database cannot be reached, SMSAuth returns:
+
+    HTTP 503
+    Retry-After: 60
+
+
+7.4 APACHE ACCESS EXCEPTIONS
+----------------------------
+
+PublicAccess:
+
+- /api/ota_firmware
+- Other explicitly listed static/public resources.
+
+UserAdminAccess:
+
+- /flasher
+- /api/rebuild
+- /api/rebuild_progress
+
+Snooze exceptions:
+
+- /snooze.html
+- /api/snooze
+
+Access classes:
+
+URL                         Access
+--------------------------  -------------------------------------------
+/api/ota_firmware           Public, with module validation
+/api/snooze/*               Snooze authorization key
+/snooze.html*               Excluded from normal SMSAuth
+/api/rebuild                Login + admin
+/api/rebuild_progress       Login + admin
+/flasher                    Login + admin
+All other /api/*            SMS login
+
+Important:
+
+UserAdminAccess is not a public exception.
+It adds an admin restriction while retaining login.
+
+The Mojolicious implementation must preserve both global
+authentication and the additional local authorization
+checks in the individual modules.
+
+The module-level checks must not be removed just because
+the global authentication layer exists.
+
+
+7.5 ACCESS CONTROL PER API MODULE
+---------------------------------
+
+Module                         SMS login  Additional control
+----------------------------  ---------  --------------------------------
+APIAccount                    Yes        No local control identified
+APIAlarmDetail                Yes        Admin for meter on mutation
+APIAlarms                     Yes        Admin for meter on creation
+APIAlarmTemplates             Yes        No local control identified
+APIDataAcc                    Yes        No local control identified
+APIFirmwareRebuild            Yes        Apache UserAdminAccess
+APIFirmwareRebuildProgress    Yes        Apache UserAdminAccess
+APIMeters                     Yes        No local control identified
+APIMetersNetworkTree           Yes        No local control identified
+APINotifications              Yes        User cookie/phone number
+APINotificationSettings       Yes        User cookie/phone number
+APIOtaFirmware                No         PublicAccess
+APIPaymentsPending            Yes        No local control identified
+APIPushSubscribe              Yes        User cookie/phone number
+APISMSSent                    Yes        Phone number and admin groups
+APISnooze                     No         snooze_auth_key
+APIVapidKey                   Yes        No local control identified
+APIWiFiMeshRSSI               Yes        No local control identified
+APIWiFiPending                Yes        No local control identified
+APIWiFiScan                   Yes        No local control identified
+APIWiFiScanRequest            Yes        cookie_is_signed_in
+APIWiFiTest                   Yes        Admin for meter
+APIWiFiUpdate                 Yes        Admin for meter
+
+The absence of a local check in a module does not make
+the endpoint public. Global SMSAuth protects it.
+
+
+7.6 OTHER APACHE HANDLERS
+-------------------------
+
+URL                 Handler                  Function
+------------------  -----------------------  --------------------------
+/data/*             Nabovarme::Data          Meter history
+/qr/*               Nabovarme::QR            QR / MobilePay
+/network_data/*     Nabovarme::NetworkData  Network data
+/api/status         Apache reverse proxy     Docker container status
+
+/data:
+
+    <Location /data>
+        SetHandler perl-script
+        PerlResponseHandler Nabovarme::Data
+        SetOutputFilter DEFLATE
+        PerlSetVar DataCachePath '/cache'
+    </Location>
+
+This is the normal meter history used by detail.js.
+It is separate from /api/data_acc.
+
+ /qr:
+
+    <Location /qr>
+        SetHandler perl-script
+        PerlResponseHandler Nabovarme::QR
+        SetOutputFilter DEFLATE
+        PerlSetVar QRPath '/qr'
+        PerlSetVar QRMobilePayReceiver '96079'
+        PerlSetVar QRLatexTemplateName 'template.tex'
+    </Location>
+
+Preserve QR generation and MobilePay configuration.
+
+ /network_data:
+
+    <Location /network_data>
+        SetHandler perl-script
+        PerlResponseHandler Nabovarme::NetworkData
+        SetOutputFilter DEFLATE
+    </Location>
+
+Must be investigated with the old network page and JavaScript.
+
+/api/status:
+
+    <Location /api/status>
+        RewriteEngine On
+        RewriteRule ^(.*)$ http://docker-proxy:2375/v1.41/containers/json?all=1 [P,L]
+        ProxyPassReverse http://docker-proxy:2375/v1.41/containers/json
+        Header set Cache-Control "public, max-age=2"
+    </Location>
+
+This is a Docker API proxy, not a Perl API module.
+Preserve the Docker endpoint and two-second cache behavior.
+
+The global SMSAuth also protects /api/status.
+
+
+7.7 OTHER APACHE BEHAVIOR
+-------------------------
+
+Apache configuration                  Migration requirement
+------------------------------------  --------------------------------
+Redirect 301 /index.epl /index.html   Preserve redirect
+DirectoryIndex index.epl index.html  React must handle /
+ErrorDocument 404 /404.html           Preserve 404 behavior
+ErrorDocument 500 /500.epl            Preserve error behavior
+ErrorDocument 503 /503.html           Preserve error behavior
+/flasher in UserAdminAccess            Require admin
+/snooze.html                           Preserve public snooze page
+/api/snooze                            Preserve snooze exception
+/cache                                 Preserve cache behavior
+/sms_spool                             Must not be exposed
+/service-worker.js                     Preserve no-store
+JavaScript                             Existing one-hour cache
+
+HTTPS detection:
+
+    SetEnvIf X-Forwarded-Proto https HTTPS=on
+    RequestHeader set X-Forwarded-Proto "https"
+
+The new architecture must preserve correct HTTPS detection
+behind the reverse proxy and Secure-cookie behavior.
+
+
+8. API CLIENT REQUIREMENTS
+--------------------------
+
+The current React API client assumes that every response is JSON.
+
+This must be changed.
+
+The client must support:
+
+- JSON
+- CSV
+- Binary downloads
+- Plain text
+- Empty HTTP 204 responses
+
+Common behavior:
+
+- credentials: include
+- cache: no-store where appropriate
+- consistent error handling
+- correct HTTP status handling
+- session expiration handling
+- request timeout where appropriate
+- Range requests and partial binary responses where required
+
+Do not change existing response formats without first
+checking whether the old frontend depends on them.
+
+Preserve response headers and cache behavior where relevant.
+
+
+9. SUGGESTED OPENRESTY CONFIGURATION
+------------------------------------
+
+When React takes over the frontend, OpenResty should route
+/api/* directly to Mojolicious.
+
+Basic principle:
+
+    location /api/ {
+        proxy_pass http://webapp_api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+This is only a basic example.
+
+The final configuration must account for:
+
+- Existing OpenResty upstreams.
+- React static files.
+- Special routes.
+- WebSocket functionality.
+- Service worker.
+- Firmware downloads.
+- Docker status proxy.
+- Public OTA access.
+- Snooze exceptions.
+- Authentication.
+- Cache headers.
+
+Mojolicious must implement the complete access model:
+
+- SMS login and login state machine.
+- auth_token cookie.
+- Session expiration and logout.
+- Admin permissions.
+- Admin permissions for individual meters.
+- Snooze exception.
+- Public OTA exception.
+- Correct 401, 403 and 503 responses.
+
+There must be one consistent access-control model.
+Do not leave some requests protected by Apache SMSAuth
+while other requests bypass it and go directly to Mojolicious.
+
+
+10. EXISTING PERL API MODULE INVENTORY
+--------------------------------------
+
+The following 23 modules were identified:
+
+- APIAccount.pm
+- APIAlarmDetail.pm
+- APIAlarms.pm
+- APIAlarmTemplates.pm
+- APIDataAcc.pm
+- APIFirmwareRebuild.pm
+- APIFirmwareRebuildProgress.pm
+- APIMeters.pm
+- APIMetersNetworkTree.pm
+- APINotifications.pm
+- APINotificationSettings.pm
+- APIOtaFirmware.pm
+- APIPaymentsPending.pm
+- APIPushSubscribe.pm
+- APISMSSent.pm
+- APISnooze.pm
+- APIVapidKey.pm
+- APIWiFiMeshRSSI.pm
+- APIWiFiPending.pm
+- APIWiFiScan.pm
+- APIWiFiScanRequest.pm
+- APIWiFiTest.pm
+- APIWiFiUpdate.pm
+
+These modules should be reviewed and reused where possible.
+
+They may require adapters because they currently use
+Apache/mod_perl request handling.
+
+
+11. IMPLEMENTATION PHASES
+-------------------------
+
+
+PHASE 0 - COMPLETE FUNCTIONAL MAPPING
+-------------------------------------
+
+[ ] Inspect every old HTML page.
+[ ] Inspect every Embperl page.
+[ ] Inspect every related JavaScript file.
+[ ] Map every API endpoint.
+[ ] Record HTTP methods.
+[ ] Record query parameters.
+[ ] Record POST payloads.
+[ ] Record response formats.
+[ ] Record redirects.
+[ ] Record authentication requirements.
+[ ] Record admin permissions.
+[ ] Record polling intervals.
+[ ] Record error behavior.
+[ ] Record links between pages.
+[ ] Inspect Apache configuration.
+[x] Map all 23 Apache API handler locations.
+[x] Identify global SMSAuth configuration.
+[x] Identify PublicAccess, UserAdminAccess and snooze exceptions.
+[ ] Inspect OpenResty configuration.
+[ ] Verify all URL mappings against runtime behavior.
+[ ] Inspect /data, /qr and /network_data handlers.
+[ ] Verify /api/status Docker proxy behavior.
+
+Deliverable:
+
+A complete functional specification and API contract.
+
+Do not skip this phase.
+
+
+PHASE 1 - SESSION AND API FOUNDATION
+------------------------------------
+
+Backend:
+
+[ ] Complete /api/session.
+[ ] Implement login flow.
+[ ] Implement SMS verification.
+[ ] Implement logout.
+[ ] Reuse auth_token.
+[ ] Reuse existing session validation.
+[ ] Implement common authorization.
+[ ] Implement admin group checks.
+[ ] Implement common API error handling.
+[ ] Support JSON, CSV and binary responses.
+
+React:
+
+[ ] SessionProvider.jsx
+[ ] LoginPage.jsx
+[ ] SmsCodePage.jsx
+[ ] ProtectedRoute.jsx
+[ ] AdminRoute.jsx
+[ ] LoggedOutPage.jsx
+[ ] Update api.js.
+
+Tests:
+
+[ ] Unauthenticated user is redirected.
+[ ] Valid SMS code grants access.
+[ ] Invalid SMS code is rejected.
+[ ] Expired session is handled.
+[ ] Logout terminates session.
+[ ] Non-admin cannot access admin pages.
+[ ] Unauthorized API requests are rejected.
+[ ] Public OTA access works without SMS login.
+[ ] Snooze works without normal SMS login.
+[ ] Rebuild endpoints require admin access.
+[ ] Database failure returns correct 503 response.
+
+
+PHASE 2 - METERS AND METER DETAILS
+----------------------------------
+
+Backend:
+
+[ ] Complete /api/meters.
+[ ] Verify /api/status.
+[ ] Complete /data/*.
+[ ] Complete coarse data endpoint.
+[ ] Complete fine data endpoint.
+[ ] Complete account endpoint.
+[ ] Preserve CSV response format.
+[ ] Preserve meter access control.
+
+React:
+
+[ ] Complete MetersPage.jsx.
+[ ] Implement MeterDetailPage.jsx.
+[ ] Implement MeterAccountPage.jsx.
+[ ] Implement graphs.
+[ ] Implement coarse/fine merge.
+[ ] Implement history and statistics.
+[ ] Implement payment history.
+[ ] Implement graph filters.
+[ ] Implement 60-second updates.
+
+Tests:
+
+[ ] Same meter count and groups.
+[ ] Same meter status.
+[ ] Same meter details.
+[ ] Same historical measurements.
+[ ] Same graph results.
+[ ] Same energy calculations.
+[ ] Same payment history.
+[ ] Automatic updates work.
+
+
+PHASE 3 - ALARMS
+----------------
+
+Backend:
+
+[ ] Complete alarm listing.
+[ ] Complete alarm details.
+[ ] Complete create.
+[ ] Complete update.
+[ ] Complete delete.
+[ ] Complete templates.
+[ ] Complete snooze.
+[ ] Verify authorization.
+
+React:
+
+[ ] Complete AlarmsPage.jsx.
+[ ] Complete AlarmSheet.jsx.
+[ ] Implement full alarm form.
+[ ] Implement templates.
+[ ] Implement snooze dialog.
+[ ] Implement old validation behavior.
+
+Tests:
+
+[ ] Create alarm.
+[ ] Edit alarm.
+[ ] Delete alarm.
+[ ] Enable/disable alarm.
+[ ] Change recipients.
+[ ] Change conditions.
+[ ] Select template.
+[ ] Snooze alarm.
+[ ] Verify database changes.
+
+
+PHASE 4 - NOTIFICATIONS
+-----------------------
+
+Backend:
+
+[ ] Complete /api/notifications.
+[ ] Complete notification dismissal.
+[ ] Complete /api/notification_settings.
+[ ] Complete /api/subscribe_push.
+[ ] Complete /api/vapid_key.
+
+React:
+
+[ ] Complete NotificationsPage.jsx.
+[ ] Implement NotificationSettingsPage.jsx.
+[ ] Implement push subscription.
+[ ] Integrate service worker.
+[ ] Implement notification badge.
+[ ] Implement navigation to related objects.
+
+Tests:
+
+[ ] Display notifications.
+[ ] Dismiss one notification.
+[ ] Dismiss all notifications.
+[ ] Save settings.
+[ ] Verify SMS/push settings.
+[ ] Register push subscription.
+[ ] Test browser push notification.
+
+
+PHASE 5 - NETWORK AND WIFI
+--------------------------
+
+Backend:
+
+[ ] Complete network tree.
+[ ] Complete network data handler.
+[ ] Complete mesh RSSI.
+[ ] Complete Wi-Fi scan.
+[ ] Complete scan request.
+[ ] Complete Wi-Fi update.
+[ ] Complete Wi-Fi test.
+[ ] Complete pending operations.
+
+React:
+
+[ ] Implement NetworkTreePage.jsx.
+[ ] Implement WifiMeshPage.jsx.
+[ ] Implement WifiUpdatePage.jsx.
+[ ] Implement WifiPendingPage.jsx.
+[ ] Implement scan results.
+[ ] Implement test status and polling.
+
+Tests:
+
+[ ] Same network tree.
+[ ] Same network data.
+[ ] Same RSSI data.
+[ ] Request scan.
+[ ] Display pending scan.
+[ ] Display completed scan.
+[ ] Send Wi-Fi configuration.
+[ ] Test Wi-Fi.
+[ ] Display results.
+[ ] Display pending commands.
+
+
+PHASE 6 - ADMINISTRATION
+------------------------
+
+Backend:
+
+[ ] Complete pending payments.
+[ ] Complete sent SMS history.
+[ ] Complete firmware rebuild.
+[ ] Complete rebuild progress.
+[ ] Complete OTA download.
+
+React:
+
+[ ] Implement PaymentsPendingPage.jsx.
+[ ] Implement SmsSentPage.jsx.
+[ ] Implement FirmwarePage.jsx.
+[ ] Implement search and filtering.
+[ ] Implement firmware versions and slots.
+[ ] Implement rebuild status.
+
+Tests:
+
+[ ] Same payment overview.
+[ ] Same SMS history.
+[ ] Same permissions.
+[ ] Start firmware rebuild.
+[ ] Follow rebuild progress.
+[ ] Download correct firmware.
+[ ] Verify binary and Range responses.
+
+
+PHASE 7 - TOOLS AND REMAINING PAGES
+----------------------------------
+
+[ ] Migrate or integrate Web Serial flasher.
+[ ] Migrate LED decoder.
+[ ] Migrate QR/MobilePay functionality.
+[ ] Migrate snooze page.
+[ ] Implement error pages.
+[ ] Verify all old direct links.
+[ ] Verify mobile layout.
+[ ] Verify service worker.
+[ ] Verify manifest.
+[ ] Preserve /cache behavior.
+[ ] Ensure /sms_spool is not exposed.
+
+
+PHASE 8 - CUTOVER
+-----------------
+
+[ ] Test complete React application.
+[ ] Compare old and new frontend.
+[ ] Verify all API calls.
+[ ] Verify all user roles.
+[ ] Verify all functions on desktop.
+[ ] Verify all functions on mobile.
+[ ] Keep old frontend available for rollback.
+[ ] Switch standard routes to React.
+[ ] Verify redirects and bookmarks.
+[ ] Remove old frontend only after all tests pass.
+
+
+12. IMPORTANT ITEMS TO VERIFY
+------------------------------
+
+1. Apache and OpenResty routing
+
+The supplied Apache configuration confirms all 23 API
+PerlResponseHandler mappings.
+
+The OpenResty configuration must still be inspected before
+finalizing the new proxy and static-file routing.
+
+2. Meter detail pages
+
+Inspect the Embperl-generated HTML together with
+detail.js and detail_acc.js.
+
+3. Status dashboard
+
+status_dashboard.js calls /api/status.
+
+Apache proxies this endpoint to Docker API version 1.41.
+It is not one of the 23 Perl API modules.
+
+4. Firmware flasher
+
+Inspect the complete Web Serial implementation.
+Preserve the admin restriction on /flasher.
+
+5. Snooze
+
+Verify both the standalone page and API behavior.
+Preserve the SMSAuth exceptions.
+
+6. Old direct URLs
+
+Preserve old .epl links through redirects or compatible
+React routes.
+
+7. Other backend handlers
+
+Inspect:
+
+- Nabovarme::Data
+- Nabovarme::QR
+- Nabovarme::NetworkData
+- /api/status Docker proxy
+
+8. Response formats
+
+Do not assume all endpoints return JSON.
+
+Preserve CSV, binary, text, Range and empty responses.
+
+
+13. FUNCTIONAL REGRESSION TESTING
+---------------------------------
+
+Every migrated feature must be tested against the old
+implementation.
+
+For every page verify:
+
+[ ] Same data.
+[ ] Same actions.
+[ ] Same validation.
+[ ] Same error handling.
+[ ] Same permissions.
+[ ] Same automatic updates.
+[ ] Same navigation.
+[ ] Same direct URL behavior.
+
+For every API endpoint verify:
+
+[ ] Same input behavior.
+[ ] Same response data.
+[ ] Same response format.
+[ ] Same database changes.
+[ ] Same access control.
+[ ] Same error conditions.
+[ ] Same side effects.
+[ ] Same cache behavior.
+
+A page is not complete just because it looks correct.
+
+It is complete only when all its old functionality works.
+
+
+14. DEFINITION OF DONE
+---------------------
+
+The migration is complete only when:
+
+- Every old frontend feature exists in React.
+- Every old user workflow works.
+- All existing permissions are preserved.
+- All validation is preserved.
+- All backend business rules are preserved.
+- All graphs and calculations produce the same results.
+- All polling and automatic updates work.
+- All firmware functions work.
+- All old direct links are handled.
+- No placeholder pages remain.
+- No preview data remains.
+- No functionality has been removed.
+- The old frontend can be disabled without losing features.
+
+
+15. FIRST IMPLEMENTATION TASK
+-----------------------------
+
+The first practical implementation task should be:
+
+Create a complete, machine-testable API contract for all
+23 Perl API modules and map the old Apache routes to the
+new Mojolicious routes.
+
+For every endpoint, document:
+
+- Actual Apache URL.
+- Mojolicious URL.
+- HTTP method.
+- Query parameters.
+- Request body.
+- Response format.
+- Response fields.
+- HTTP status codes.
+- Error responses.
+- Authentication requirements.
+- Admin permissions.
+- Database side effects.
+- MQTT side effects.
+- Redis side effects.
+- Cache behavior.
+
+The supplied Apache configuration has already established
+the actual route mappings and global access-control rules.
+
+The remaining work is to verify the exact request/response
+contract against the existing handlers and running backend.
+
+This provides the backend foundation before implementing
+the remaining React pages.
+
+The old and new implementations should then be compared
+endpoint by endpoint before React is switched over.
