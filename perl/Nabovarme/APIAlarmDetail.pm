@@ -174,6 +174,35 @@ sub handler {
 		return Apache2::Const::OK;
 	}
 
+	# --- DELETE REQUEST (Delete alarm) ---
+	if ($method eq 'DELETE') {
+		unless ($is_admin) {
+			log_debug(sprintf("[APIAlarmDetail] Unauthorized delete attempt for alarm ID %s (serial: %s)", $id, $alarm->{serial} // ''));
+			$r->status(Apache2::Const::HTTP_FORBIDDEN);
+			$r->print(encode_json({ success => 0, error => "Forbidden: Admin permission required" }));
+			return Apache2::Const::OK;
+		}
+
+		eval {
+			$dbh->begin_work;
+			$dbh->do(q[UPDATE push_messages SET dismissed = 1 WHERE alarm_id = ?], undef, $id);
+			$dbh->do(q[DELETE FROM alarms WHERE id = ?], undef, $id);
+			$dbh->commit;
+		};
+
+		if ($@) {
+			eval { $dbh->rollback };
+			log_warn("[APIAlarmDetail] Failed to delete alarm ID '$id': $@");
+			$r->status(Apache2::Const::HTTP_INTERNAL_SERVER_ERROR);
+			$r->print(encode_json({ success => 0, error => "Failed to delete alarm" }));
+			return Apache2::Const::OK;
+		}
+
+		log_warn(sprintf("[APIAlarmDetail] Alarm ID %s deleted for serial %s", $id, $alarm->{serial} // ''));
+		$r->print(encode_json({ success => 1, message => "Alarm deleted successfully" }));
+		return Apache2::Const::OK;
+	}
+
 	$r->status(Apache2::Const::HTTP_BAD_REQUEST);
 	$r->print(encode_json({ success => 0, error => "Unsupported HTTP method" }));
 	return Apache2::Const::OK;

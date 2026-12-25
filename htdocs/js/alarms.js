@@ -12,6 +12,11 @@ document.addEventListener('DOMContentLoaded', () => {
 	const filterInput = document.getElementById('alarmSearch');
 	const activeCheckbox = document.getElementById('activeAlarms');
 	const container = document.getElementById('alarmContainer');
+	const addAlarmBtn = document.getElementById('addAlarmBtn');
+	const addAlarmModal = document.getElementById('addAlarmModal');
+	const addAlarmForm = document.getElementById('addAlarmForm');
+	const cancelAddAlarmBtn = document.getElementById('cancelAddAlarmBtn');
+	const addAlarmError = document.getElementById('addAlarmError');
 
 	// Prevent "flicker" or "jump" by hiding until position is set
 	container.style.opacity = '0';
@@ -76,7 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
 			const response = await fetch('/api/alarms');
 			if (!response.ok) throw new Error(`API error: ${response.status}`);
 			const rawData = await response.json();
-			
+
 			allAlarmsData = rawData.map(group => ({
 				...group,
 				alarms: group.alarms.map(alarm => {
@@ -130,12 +135,12 @@ document.addEventListener('DOMContentLoaded', () => {
 						<div>ID</div><div>Alarm receiver</div><div>Condition</div>
 						<div>Repeating</div><div>Snoozed</div><div>Active window</div><div>Comment</div>
 					</div>`;
-				
+
 				// Add each row
 				alarms.forEach(alarm => {
 					const rowDiv = document.createElement('div');
 					rowDiv.className = 'alarm-row' + (isActiveAlarm(alarm) ? ' alarm-active' : '');
-					
+
 					const from = secToHHMM(alarm.active_from_sec);
 					const to = secToHHMM(alarm.active_to_sec);
 					let windowText = (from || to) ? `${from || ''} → ${to || ''}` : '';
@@ -144,8 +149,8 @@ document.addEventListener('DOMContentLoaded', () => {
 					let smsReceiverHtml = '';
 					if (alarm.sms_notification) {
 						const phone = NabovarmeNumberPhone.new(alarm.sms_notification);
-						smsReceiverHtml = phone && phone.isValid() 
-							? `<a href="#" class="phone-link" style="white-space: nowrap;" data-phone="${phone.compact()}">${phone.obj.formatInternational()}</a>` 
+						smsReceiverHtml = phone && phone.isValid()
+							? `<a href="#" class="phone-link" style="white-space: nowrap;" data-phone="${phone.compact()}">${phone.obj.formatInternational()}</a>`
 							: alarm.sms_notification;
 					}
 
@@ -184,8 +189,63 @@ document.addEventListener('DOMContentLoaded', () => {
 		return (...args) => { clearTimeout(timeoutId); timeoutId = setTimeout(() => fn(...args), delay); };
 	}
 
+	if (addAlarmBtn && addAlarmModal) {
+		addAlarmBtn.addEventListener('click', () => {
+			addAlarmError.style.display = 'none';
+			addAlarmModal.style.display = 'flex';
+			document.getElementById('newSerial')?.focus();
+		});
+	}
+
+	if (cancelAddAlarmBtn && addAlarmModal) {
+		cancelAddAlarmBtn.addEventListener('click', () => {
+			addAlarmModal.style.display = 'none';
+		});
+	}
+
+	if (addAlarmForm) {
+		addAlarmForm.addEventListener('submit', async (e) => {
+			e.preventDefault();
+			addAlarmError.style.display = 'none';
+
+			const payload = {
+				serial: document.getElementById('newSerial').value.trim(),
+				condition: document.getElementById('newCondition').value.trim(),
+				sms_notification: document.getElementById('newSms').value.trim(),
+				enabled: document.getElementById('newEnabled').checked ? 1 : 0,
+				sms_enabled: document.getElementById('newSmsEnabled').checked ? 1 : 0,
+				push_enabled: document.getElementById('newPushEnabled').checked ? 1 : 0,
+				comment: document.getElementById('newComment').value.trim()
+			};
+
+			try {
+				const res = await fetch('/api/alarms', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					credentials: 'include',
+					body: JSON.stringify(payload)
+				});
+				const data = await res.json();
+				if (!res.ok || !data.success) throw new Error(data.error || 'Create failed');
+
+				addAlarmModal.style.display = 'none';
+				addAlarmForm.reset();
+				await fetchAlarms();
+				filterAlarms();
+			} catch (err) {
+				addAlarmError.textContent = err.message;
+				addAlarmError.style.display = 'block';
+			}
+		});
+	}
+
 	// Keyboard shortcuts and navigation
 	document.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape' && addAlarmModal && addAlarmModal.style.display === 'flex') {
+			addAlarmModal.style.display = 'none';
+			return;
+		}
+
 		// =========================
 		// SEARCH SHORTCUT (Ctrl+F or Alt+F)
 		// =========================

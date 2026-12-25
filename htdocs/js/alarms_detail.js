@@ -220,7 +220,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 			document.getElementById('comment').value = a.comment || '';
 
 			if (a.is_admin) {
-				document.getElementById('submitBtnWrapper').style.display = 'block';
+				document.getElementById('submitBtnWrapper').style.display = 'flex';
 			}
 		} catch (err) {
 			statusMsg.className = 'status-msg status-error';
@@ -274,6 +274,31 @@ document.addEventListener('DOMContentLoaded', async () => {
 			statusMsg.style.display = 'block';
 		}
 	});
+
+	// ==========================================
+	// 3b. Delete Alarm via API
+	// ==========================================
+	const deleteBtn = document.getElementById('deleteAlarmBtn');
+	if (deleteBtn) {
+		deleteBtn.addEventListener('click', async () => {
+			if (!confirm(`Delete alarm #${alarmId}? This cannot be undone.`)) return;
+			statusMsg.style.display = 'none';
+
+			try {
+				const res = await fetch(`/api/alarm_detail?id=${encodeURIComponent(alarmId)}`, {
+					method: 'DELETE',
+					credentials: 'include'
+				});
+				const data = await res.json();
+				if (!res.ok || !data.success) throw new Error(data.error || 'Delete failed');
+				window.location.href = '/alarms.html';
+			} catch (err) {
+				statusMsg.className = 'status-msg status-error';
+				statusMsg.textContent = err.message;
+				statusMsg.style.display = 'block';
+			}
+		});
+	}
 
 	// ==========================================
 	// 4. '@' Template Autocomplete Logic

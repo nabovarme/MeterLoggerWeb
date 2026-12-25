@@ -39,6 +39,40 @@
 	</label>
 </div>
 
+<div style="margin: 12px 0;">
+	<button type="button" id="addAlarmBtn" style="padding:8px 14px; cursor:pointer;">+ Add alarm</button>
+</div>
+
+<div id="addAlarmModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:2000; align-items:center; justify-content:center;">
+	<div style="background:#fff; padding:20px; border-radius:8px; max-width:480px; width:92%; box-sizing:border-box;">
+		<h2 style="margin-top:0;">New alarm</h2>
+		<form id="addAlarmForm">
+			<label style="display:block; margin-top:10px;">Serial
+				<input type="text" id="newSerial" required placeholder="e.g. 12345678" style="width:100%; padding:8px; box-sizing:border-box;">
+			</label>
+			<label style="display:block; margin-top:10px;">Condition
+				<textarea id="newCondition" required placeholder="e.g. $flow < 2" style="width:100%; padding:8px; min-height:64px; box-sizing:border-box;"></textarea>
+			</label>
+			<label style="display:block; margin-top:10px;">Alarm receiver (SMS)
+				<input type="text" id="newSms" placeholder="+45..." style="width:100%; padding:8px; box-sizing:border-box;">
+			</label>
+			<div style="display:flex; gap:14px; margin-top:10px;">
+				<label><input type="checkbox" id="newEnabled" checked> Enabled</label>
+				<label><input type="checkbox" id="newSmsEnabled" checked> SMS</label>
+				<label><input type="checkbox" id="newPushEnabled"> Web Push</label>
+			</div>
+			<label style="display:block; margin-top:10px;">Comment
+				<input type="text" id="newComment" style="width:100%; padding:8px; box-sizing:border-box;">
+			</label>
+			<div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+				<button type="button" id="cancelAddAlarmBtn">Cancel</button>
+				<button type="submit">Create</button>
+			</div>
+		</form>
+		<div id="addAlarmError" style="color:#721c24; margin-top:10px; display:none;"></div>
+	</div>
+</div>
+
 <!-- Dynamic alarm content -->
 <div id="alarmContainer"></div>
 <div style="height: 100px;"></div>
