@@ -21,20 +21,25 @@ let typeAheadTimer;
 // Global menu items
 const menuItems = [
 	{ text: "Meters", href: "/index.html" },
+[$ if ($is_admin)$]
 	{ text: "Map", href: "/map/" },
 	{ text: "Network", href: "/network.html" },
+[$ endif $]
 	{ text: "Payments pending", href: "/payments_pending.html" },
 	{ text: "Messages sent", href: "/sms_sent.html" },
+[$ if ($is_admin)$]
 	{ text: "Alarms", href: "/alarms.html" },
+	{ text: "Notifications", href: "/notifications.html" },
+[$ endif $]
 	{ text: "Wi-Fi pending", href: "/wifi_pending.html" },
+[$ if ($is_admin)$]
 	{ text: "User log", href: "/users.epl" },
 	{ text: "Valve control", href: "/valve_control.epl" },
-[$ if ($is_admin)$]
 	{ text: "Firmware flasher", href: "/flasher/index.html" },
 	{ text: "Debug LED decoder", href: "/led_decoder/" },
 	{ text: "Settings", href: "/notification_settings.html" },
 	{ text: "About", href: "/about.epl" },
-[$endif$]
+[$ endif $]
 	{ type: "separator" },
 	{ text: "Logout", href: "/logout" }
 ];
@@ -109,16 +114,6 @@ function insertMenu() {
 			if (e.key === "Escape" && typeof window.closeAlarmOverlay === "function") {
 				e.preventDefault();
 				window.closeAlarmOverlay();
-			}
-			return;
-		}
-
-		// Do not intercept typing when the notifications overlay is open
-		const notifPanel = document.getElementById("notif-overlay-panel");
-		if (notifPanel && notifPanel.classList.contains("open")) {
-			if (e.key === "Escape" && typeof window.closeNotificationsOverlay === "function") {
-				e.preventDefault();
-				window.closeNotificationsOverlay();
 			}
 			return;
 		}
@@ -223,8 +218,6 @@ function toggleMenu() {
 		link.classList.remove("keyboard-focus");
 		link.innerHTML = link.dataset.text;
 	});
-
-	// Do not auto-focus any link to prevent preselection
 }
 
 // Close menu
@@ -244,34 +237,10 @@ function closeMenu() {
 	});
 }
 
-// Initialize iOS-style Notification Center overlay + stacked Alarm overlay (slides down from top)
-function initNotificationsOverlay() {
+// Initialize stacked Alarm editor overlay + push-to-notifications navigation
+function initAlarmOverlay() {
 	if (window.top !== window.self) return; // Do not inject inside iframe
 
-	// 1. Build notifications backdrop + panel DOM (styles live in /css/menu.css)
-	const backdrop = document.createElement("div");
-	backdrop.id = "notif-overlay-backdrop";
-
-	const panel = document.createElement("div");
-	panel.id = "notif-overlay-panel";
-	panel.setAttribute("role", "dialog");
-	panel.setAttribute("aria-label", "Notifications");
-
-	const iframe = document.createElement("iframe");
-	iframe.id = "notif-overlay-frame";
-	panel.appendChild(iframe);
-
-	const handleArea = document.createElement("div");
-	handleArea.id = "notif-overlay-handle-area";
-	const handle = document.createElement("div");
-	handle.id = "notif-overlay-handle";
-	handleArea.appendChild(handle);
-	panel.appendChild(handleArea);
-
-	document.body.appendChild(backdrop);
-	document.body.appendChild(panel);
-
-	// 1b. Build stacked alarm overlay DOM
 	const alarmBackdrop = document.createElement("div");
 	alarmBackdrop.id = "alarm-overlay-backdrop";
 
@@ -290,6 +259,25 @@ function initNotificationsOverlay() {
 	let alarmCloseFallbackTimer = null;
 	let pendingDragDy = null;
 	let dragRafId = null;
+	let previousHtmlOverflow = "";
+	let previousBodyOverflow = "";
+	let isOverflowLocked = false;
+
+	function lockPageScroll() {
+		if (isOverflowLocked) return;
+		previousHtmlOverflow = document.documentElement.style.overflow;
+		previousBodyOverflow = document.body.style.overflow;
+		document.documentElement.style.overflow = "hidden";
+		document.body.style.overflow = "hidden";
+		isOverflowLocked = true;
+	}
+
+	function unlockPageScroll() {
+		if (!isOverflowLocked) return;
+		document.documentElement.style.overflow = previousHtmlOverflow;
+		document.body.style.overflow = previousBodyOverflow;
+		isOverflowLocked = false;
+	}
 
 	function clearAlarmCloseFallbackTimer() {
 		if (alarmCloseFallbackTimer) {
@@ -357,43 +345,6 @@ function initNotificationsOverlay() {
 		}, durationMs + 50);
 	}
 
-	// 2. Open / Close helpers for notifications overlay
-	window.openNotificationsOverlay = function (opts) {
-		const normalized = typeof opts === "string" ? { key: opts } : (opts || {});
-		const key = normalized.key || "";
-		const alarmId = normalized.alarm_id || normalized.alarmId || "";
-
-		const query = new URLSearchParams({ embed: "1" });
-		if (alarmId) query.set("alarm_id", String(alarmId));
-		if (key) query.set("key", String(key));
-
-		const url = `/notifications.html?${query.toString()}`;
-		// Reload iframe so the list is always fresh when opened
-		iframe.src = url;
-		if (typeof closeMenu === "function") closeMenu();
-		panel.style.transform = "";
-		panel.style.transition = "";
-		backdrop.style.opacity = "";
-		backdrop.classList.add("open");
-		panel.classList.add("open");
-		document.body.classList.add("notif-overlay-open");
-		document.documentElement.style.overflow = "hidden";
-		document.body.style.overflow = "hidden";
-	};
-
-	window.closeNotificationsOverlay = function () {
-		window.closeAlarmOverlay();
-		panel.style.transform = "";
-		panel.style.transition = "";
-		backdrop.style.opacity = "";
-		backdrop.classList.remove("open");
-		panel.classList.remove("open");
-		document.body.classList.remove("notif-overlay-open");
-		document.documentElement.style.overflow = "";
-		document.body.style.overflow = "";
-	};
-
-	// Open / Close helpers for stacked alarm overlay
 	window.openAlarmOverlay = function (opts) {
 		const normalized = typeof opts === "string" ? { alarmId: opts } : (opts || {});
 		const alarmId = normalized.alarmId || normalized.alarm_id || "";
@@ -413,8 +364,7 @@ function initNotificationsOverlay() {
 
 		alarmBackdrop.classList.add("open");
 		alarmPanel.classList.add("open");
-		document.documentElement.style.overflow = "hidden";
-		document.body.style.overflow = "hidden";
+		lockPageScroll();
 	};
 
 	window.closeAlarmOverlay = function () {
@@ -422,95 +372,17 @@ function initNotificationsOverlay() {
 		resetAlarmOverlayDragState();
 		alarmBackdrop.classList.remove("open");
 		alarmPanel.classList.remove("open");
-		if (!panel.classList.contains("open")) {
-			document.documentElement.style.overflow = "";
-			document.body.style.overflow = "";
-		}
+		unlockPageScroll();
 	};
 
-	backdrop.addEventListener("click", window.closeNotificationsOverlay);
 	alarmBackdrop.addEventListener("click", window.closeAlarmOverlay);
-
-	// Prevent iOS Safari from scrolling the page behind when dragging the handle or touching the backdrop
-	handleArea.addEventListener("touchmove", (e) => {
-		if (panel.classList.contains("open")) {
-			e.preventDefault();
-		}
-	}, { passive: false });
-
-	backdrop.addEventListener("touchmove", (e) => {
-		if (panel.classList.contains("open")) {
-			e.preventDefault();
-		}
-	}, { passive: false });
-
 	alarmBackdrop.addEventListener("touchmove", (e) => {
 		if (alarmPanel.classList.contains("open")) {
 			e.preventDefault();
 		}
 	}, { passive: false });
 
-	// 3. Drag up on bottom handle to close (works with both mouse and touch)
-	let dragStartY = 0;
-	let dragCurrentY = 0;
-	let isDragging = false;
-
-	handleArea.addEventListener("pointerdown", (e) => {
-		if (!panel.classList.contains("open")) return;
-		e.preventDefault();
-		if (window.getSelection) window.getSelection().removeAllRanges();
-		dragStartY = e.clientY;
-		dragCurrentY = 0;
-		isDragging = true;
-		panel.style.transition = "none";
-		iframe.style.pointerEvents = "none";
-		handleArea.style.cursor = "grabbing";
-		handleArea.setPointerCapture(e.pointerId);
-	});
-
-	handleArea.addEventListener("pointermove", (e) => {
-		if (!isDragging) return;
-		const dy = e.clientY - dragStartY;
-		if (dy < 0) {
-			dragCurrentY = dy;
-			panel.style.transform = `translateY(${dy}px)`;
-			const fade = Math.max(0, 1 + dy / (panel.offsetHeight * 0.7));
-			backdrop.style.opacity = String(fade);
-		} else {
-			dragCurrentY = 0;
-			panel.style.transform = "translateY(0)";
-			backdrop.style.opacity = "";
-		}
-	});
-
-	function endDrag(e) {
-		if (!isDragging) return;
-		isDragging = false;
-		panel.style.transition = "";
-		iframe.style.pointerEvents = "";
-		handleArea.style.cursor = "";
-		if (e && handleArea.hasPointerCapture && handleArea.hasPointerCapture(e.pointerId)) {
-			handleArea.releasePointerCapture(e.pointerId);
-		}
-
-		if (dragCurrentY < -90) {
-			window.closeNotificationsOverlay();
-		} else {
-			panel.style.transform = "";
-			backdrop.style.opacity = "";
-		}
-		dragCurrentY = 0;
-	}
-
-	handleArea.addEventListener("pointerup", endDrag);
-	handleArea.addEventListener("pointercancel", endDrag);
-
-	// Listen for close button inside notifications.html iframe and stacked alarm overlay messages
 	window.addEventListener("message", (e) => {
-		if (e.data === "close-notifications") {
-			window.closeNotificationsOverlay();
-			return;
-		}
 		if (!e.data || typeof e.data !== "object") return;
 
 		if (e.data.type === "open-alarm-overlay") {
@@ -550,50 +422,36 @@ function initNotificationsOverlay() {
 				}, 220);
 			}
 		} else if (e.data.type === "alarm-updated" || e.data.type === "alarm-deleted") {
-			if (iframe.contentWindow) {
-				iframe.contentWindow.postMessage(e.data, "*");
-			}
+			window.dispatchEvent(new CustomEvent(e.data.type, { detail: e.data }));
 		}
 	});
 
-	// Listen for push notification clicks when the web app is already open
 	if ("serviceWorker" in navigator) {
 		navigator.serviceWorker.addEventListener("message", (event) => {
 			if (event.data && event.data.type === "OPEN_NOTIFICATIONS_OVERLAY") {
-				window.openNotificationsOverlay({
-					key: event.data.key || "",
-					alarm_id: event.data.alarm_id || ""
-				});
+				const params = new URLSearchParams();
+				if (event.data.key) params.set("key", String(event.data.key));
+				if (event.data.alarm_id) params.set("alarm_id", String(event.data.alarm_id));
+				const qs = params.toString();
+				window.location.href = qs ? `/notifications.html?${qs}` : "/notifications.html";
 			}
 		});
 	}
 
-	// Auto-open overlay when launched from a push notification (/index.html?notifications=1)
 	const qs = new URLSearchParams(window.location.search);
 	if (qs.get("notifications") === "1") {
-		const key = qs.get("key") || "";
-		const alarmId = qs.get("alarm_id") || "";
-		// Remove parameters from the address bar so a page refresh does not re-open the overlay
-		qs.delete("notifications");
-		qs.delete("key");
-		qs.delete("alarm_id");
-		const cleanQuery = qs.toString();
-		const cleanUrl = window.location.pathname + (cleanQuery ? "?" + cleanQuery : "") + window.location.hash;
-		window.history.replaceState({}, "", cleanUrl);
-
-		// Wait two frames so the CSS slide-down animation runs cleanly on load
-		requestAnimationFrame(() => {
-			requestAnimationFrame(() => {
-				window.openNotificationsOverlay({ key, alarm_id: alarmId });
-			});
-		});
+		const params = new URLSearchParams();
+		if (qs.get("key")) params.set("key", qs.get("key"));
+		if (qs.get("alarm_id")) params.set("alarm_id", qs.get("alarm_id"));
+		const target = params.toString() ? `/notifications.html?${params.toString()}` : "/notifications.html";
+		window.location.replace(target);
 	}
 }
 
-// Initialize menu and notifications overlay
+// Initialize menu and alarm overlay
 document.addEventListener("DOMContentLoaded", () => {
 	insertMenu();
-	initNotificationsOverlay();
+	initAlarmOverlay();
 });
 [$ else $]
 // User not authenticated

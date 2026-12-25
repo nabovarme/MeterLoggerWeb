@@ -5,18 +5,22 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 	<title>Notifications</title>
 	<link rel="manifest" href="/manifest.json">
+	<link rel="stylesheet" href="/css/menu.css">
 	<link rel="stylesheet" href="/css/notifications.css">
 
 	<!-- Web Push Prompt Component (Include on any page) -->
 	<link rel="stylesheet" href="/css/push_prompt.css">
 	<script src="/js/push_prompt.js" defer></script>
+	<script src="/js/menu.js.epl" defer></script>
 </head>
 <body>
 	<div class="container">
-		<header>
-			<h1>Notifications</h1>
-			<div class="header-actions">
-				<button id="delete-all-btn" class="header-btn delete-all" onclick="dismissAll()" disabled>Delete all</button>
+		<header class="notifications-header">
+			<div class="notifications-header-top">
+				<div class="notifications-title-group">
+					<h1>Notifications</h1>
+					<button id="delete-all-btn" type="button" class="header-btn pill-btn delete-all" onclick="dismissAll()" disabled>Delete all</button>
+				</div>
 			</div>
 		</header>
 
