@@ -152,6 +152,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	const addAlarmBtn = document.getElementById('addAlarmBtn');
 	const overlay = document.getElementById('alarmOverlay');
 	const sheet = overlay ? overlay.querySelector('.alarm-overlay-sheet') : null;
+	const overlayBody = overlay ? overlay.querySelector('.alarm-overlay-body') : null;
 	const handleArea = document.getElementById('alarmOverlayHandleArea');
 	const overlayTitle = document.getElementById('alarmOverlayTitle');
 	const overlaySubtitle = document.getElementById('alarmOverlaySubtitle');
@@ -207,6 +208,7 @@ document.addEventListener('DOMContentLoaded', () => {
 			clearTimeout(closeTimer);
 			closeTimer = null;
 		}
+		if (overlayBody) overlayBody.scrollTop = 0;
 		if (sheet) {
 			sheet.style.transition = '';
 			sheet.style.transform = '';
@@ -215,6 +217,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		overlay.classList.remove('hidden');
 		requestAnimationFrame(() => {
 			overlay.classList.add('is-open');
+			if (overlayBody) overlayBody.scrollTop = 0;
 		});
 	}
 
@@ -316,7 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		submitOverlayBtn.textContent = 'Create alarm';
 
 		openOverlayAnim();
-		serialSelect.focus();
+		serialSelect.focus({ preventScroll: true });
 	}
 
 	async function openEditOverlay(alarmId) {
@@ -390,6 +393,8 @@ document.addEventListener('DOMContentLoaded', () => {
 			submitOverlayBtn.style.display = isAdmin ? 'inline-flex' : 'none';
 			deleteOverlayBtn.style.display = isAdmin ? 'inline-flex' : 'none';
 			submitOverlayBtn.textContent = 'Save changes';
+
+			if (overlayBody) overlayBody.scrollTop = 0;
 		} catch (err) {
 			setOverlayStatus('error', err.message);
 		}
