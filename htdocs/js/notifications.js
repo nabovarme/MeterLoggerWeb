@@ -197,9 +197,10 @@ function getLinkPillLabel(urlStr) {
 
 function renderLinkPill(url) {
 	if (!url || !isSafeNotificationUrl(url)) return '';
-	const href = escapeHtml(url);
+	const parsed = new URL(url, window.location.origin);
+	const href = escapeHtml(parsed.pathname + parsed.search + parsed.hash);
 	const label = escapeHtml(getLinkPillLabel(url));
-	return `<a class="notif-link-pill" href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+	return `<a class="notif-link-pill" href="${href}">${label}</a>`;
 }
 
 function normalizeDisplayText(text) {
