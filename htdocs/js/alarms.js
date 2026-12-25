@@ -90,8 +90,6 @@ function computeNextAlarmText(a, nowSec = Math.floor(Date.now() / 1000)) {
 	if (!Number(a.enabled)) return 'Disabled';
 
 	const alarmState = Number(a.alarm_state) || 0;
-	const repeat = Number(a.repeat) || 0;
-	const snooze = Number(a.snooze) || 0;
 	const tz = a.timezone || 'Europe/Copenhagen';
 
 	if (alarmState === 0) {
@@ -101,6 +99,13 @@ function computeNextAlarmText(a, nowSec = Math.floor(Date.now() / 1000)) {
 		}
 		return 'Not active (evaluated every 60s)';
 	}
+
+	if (a.condition_state !== undefined && Number(a.condition_state) === 0) {
+		return 'Condition OK';
+	}
+
+	const repeat = Number(a.repeat) || 0;
+	const snooze = Number(a.snooze) || 0;
 
 	if (repeat <= 0) return 'Active — no repeats configured';
 
@@ -118,12 +123,15 @@ function computeNextAlarmText(a, nowSec = Math.floor(Date.now() / 1000)) {
 
 	const rawNext = lastNotif + interval + snooze;
 	let candidate = rawNext <= nowSec ? nowSec : Math.ceil(rawNext / 60) * 60;
+	const overdue = rawNext <= nowSec;
 
 	const nextWin = getNextActiveWindowStartEpoch(candidate, a.active_from_sec, a.active_to_sec, tz);
 	let suffix = snooze > 0 ? ' (includes snooze)' : '';
 	if (nextWin && nextWin > candidate) {
 		candidate = nextWin;
 		suffix += ' (waits for active window)';
+	} else if (overdue) {
+		suffix += ' (overdue / pending poll)';
 	}
 
 	return `${formatEpochLocal(candidate, tz)}${suffix}`;
