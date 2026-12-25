@@ -249,6 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
 			notifyParent({ type: 'alarm-overlay-closing' });
 		}
 
+		const closeDelayMs = isEmbedded ? 310 : 260;
 		closeTimer = window.setTimeout(() => {
 			closeTimer = null;
 			overlay.classList.remove('is-closing');
@@ -262,7 +263,7 @@ document.addEventListener('DOMContentLoaded', () => {
 				overlay.classList.add('hidden');
 			}
 			notifyParent({ type: 'alarm-overlay-closed' });
-		}, 260);
+		}, closeDelayMs);
 	}
 
 	function populateSerialSelect(selectedSerial = '') {

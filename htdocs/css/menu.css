@@ -176,6 +176,7 @@ body.notif-overlay-open #menu {
 	pointer-events: none;
 	touch-action: none;
 	overscroll-behavior: none;
+	will-change: opacity;
 	transition: opacity 0.24s ease;
 }
 
@@ -198,7 +199,8 @@ body.notif-overlay-open #menu {
 	box-sizing: border-box;
 	background: transparent;
 	z-index: 2147483646;
-	transform: translateY(-100%);
+	transform: translate3d(0, -100%, 0);
+	will-change: transform;
 	transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 	display: flex;
 	flex-direction: column;
@@ -207,8 +209,12 @@ body.notif-overlay-open #menu {
 }
 
 #alarm-overlay-panel.open {
-	transform: translateY(0);
+	transform: translate3d(0, 0, 0);
 	pointer-events: auto;
+}
+
+#alarm-overlay-panel.is-closing #alarm-overlay-frame {
+	pointer-events: none;
 }
 
 #alarm-overlay-frame {

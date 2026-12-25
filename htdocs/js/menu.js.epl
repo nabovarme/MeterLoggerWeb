@@ -288,6 +288,8 @@ function initNotificationsOverlay() {
 	document.body.appendChild(alarmPanel);
 
 	let alarmCloseFallbackTimer = null;
+	let pendingDragDy = null;
+	let dragRafId = null;
 
 	function clearAlarmCloseFallbackTimer() {
 		if (alarmCloseFallbackTimer) {
@@ -296,11 +298,63 @@ function initNotificationsOverlay() {
 		}
 	}
 
+	function cancelPendingDragFrame() {
+		if (dragRafId) {
+			cancelAnimationFrame(dragRafId);
+			dragRafId = null;
+		}
+		pendingDragDy = null;
+	}
+
 	function resetAlarmOverlayDragState() {
+		cancelPendingDragFrame();
+		alarmPanel.classList.remove("is-closing");
 		alarmPanel.style.transform = "";
 		alarmPanel.style.transition = "";
+		alarmPanel.style.willChange = "";
 		alarmBackdrop.style.opacity = "";
 		alarmBackdrop.style.transition = "";
+		alarmBackdrop.style.willChange = "";
+	}
+
+	function applyPendingDrag() {
+		dragRafId = null;
+		if (pendingDragDy === null) return;
+		const dy = pendingDragDy;
+		pendingDragDy = null;
+		alarmPanel.style.transition = "none";
+		alarmPanel.style.willChange = "transform";
+		alarmPanel.style.transform = `translate3d(0, ${dy}px, 0)`;
+		const fade = Math.max(0, 1 + dy / (alarmPanel.offsetHeight * 0.7 || 500));
+		alarmBackdrop.style.transition = "none";
+		alarmBackdrop.style.willChange = "opacity";
+		alarmBackdrop.style.opacity = String(fade);
+	}
+
+	function animateAlarmOverlayClose(durationMs = 260) {
+		clearAlarmCloseFallbackTimer();
+		cancelPendingDragFrame();
+		alarmPanel.classList.add("is-closing");
+
+		const currentOpacity = getComputedStyle(alarmBackdrop).opacity || "1";
+		alarmBackdrop.style.transition = "none";
+		alarmBackdrop.style.opacity = currentOpacity;
+		alarmPanel.style.willChange = "transform";
+		alarmBackdrop.style.willChange = "opacity";
+
+		// Force current transform so Safari reliably transitions to translate3d(0, -100%, 0)
+		void alarmPanel.offsetHeight;
+
+		requestAnimationFrame(() => {
+			alarmBackdrop.style.transition = `opacity ${Math.max(180, durationMs - 20)}ms ease`;
+			alarmBackdrop.style.opacity = "0";
+			alarmPanel.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+			alarmPanel.style.transform = "translate3d(0, -100%, 0)";
+		});
+
+		alarmCloseFallbackTimer = window.setTimeout(() => {
+			window.closeAlarmOverlay();
+		}, durationMs + 50);
 	}
 
 	// 2. Open / Close helpers for notifications overlay
@@ -465,28 +519,35 @@ function initNotificationsOverlay() {
 				url: e.data.url || ""
 			});
 		} else if (e.data.type === "alarm-overlay-closing") {
-			clearAlarmCloseFallbackTimer();
-			alarmBackdrop.style.transition = "opacity 0.24s ease";
-			alarmBackdrop.style.opacity = "0";
-			alarmPanel.style.transition = "transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)";
-			alarmPanel.style.transform = "translateY(-100%)";
-			alarmCloseFallbackTimer = window.setTimeout(() => {
-				window.closeAlarmOverlay();
-			}, 300);
+			animateAlarmOverlayClose(260);
 		} else if (e.data.type === "alarm-overlay-closed") {
 			window.closeAlarmOverlay();
 		} else if (e.data.type === "alarm-overlay-drag") {
 			clearAlarmCloseFallbackTimer();
-			const dy = Math.min(0, Number(e.data.dy) || 0);
-			alarmPanel.style.transition = "none";
-			alarmPanel.style.transform = `translateY(${dy}px)`;
-			const fade = Math.max(0, 1 + dy / (alarmPanel.offsetHeight * 0.7 || 500));
-			alarmBackdrop.style.opacity = String(fade);
+			pendingDragDy = Math.min(0, Number(e.data.dy) || 0);
+			if (!dragRafId) {
+				dragRafId = requestAnimationFrame(applyPendingDrag);
+			}
 		} else if (e.data.type === "alarm-overlay-drag-end") {
 			if (e.data.shouldClose) {
-				window.closeAlarmOverlay();
+				// Let alarm-overlay-closing drive the single close animation; guard if it never arrives
+				clearAlarmCloseFallbackTimer();
+				cancelPendingDragFrame();
+				alarmPanel.classList.add("is-closing");
+				alarmCloseFallbackTimer = window.setTimeout(() => {
+					animateAlarmOverlayClose(240);
+				}, 80);
 			} else {
-				resetAlarmOverlayDragState();
+				cancelPendingDragFrame();
+				alarmPanel.classList.remove("is-closing");
+				alarmPanel.style.willChange = "transform";
+				alarmPanel.style.transition = "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
+				alarmPanel.style.transform = "translate3d(0, 0, 0)";
+				alarmBackdrop.style.transition = "opacity 0.2s ease";
+				alarmBackdrop.style.opacity = "1";
+				alarmCloseFallbackTimer = window.setTimeout(() => {
+					resetAlarmOverlayDragState();
+				}, 220);
 			}
 		} else if (e.data.type === "alarm-updated" || e.data.type === "alarm-deleted") {
 			if (iframe.contentWindow) {
