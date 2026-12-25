@@ -324,6 +324,12 @@ html, body {
 	transform: translateY(0);
 }
 
+.alarm-overlay.is-closing .alarm-overlay-sheet,
+.alarm-overlay-sheet.is-closing {
+	transform: translateY(-100%);
+	transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .alarm-overlay-header {
 	display: flex;
 	justify-content: space-between;
@@ -546,7 +552,8 @@ body.is-embedded #alarmStatusBanner {
 }
 
 body.is-embedded .alarm-overlay,
-body.is-embedded .alarm-overlay.is-open {
+body.is-embedded .alarm-overlay.is-open,
+body.is-embedded .alarm-overlay.is-closing {
 	position: absolute;
 	inset: 0;
 	top: 0;
@@ -576,6 +583,12 @@ body.is-embedded .alarm-overlay.is-open .alarm-overlay-sheet {
 	overflow: hidden;
 	transform: none !important;
 	transition: none !important;
+}
+
+body.is-embedded .alarm-overlay.is-closing .alarm-overlay-sheet,
+body.is-embedded .alarm-overlay-sheet.is-closing {
+	transform: translateY(-100%) !important;
+	transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 body.is-embedded .alarm-overlay-form {

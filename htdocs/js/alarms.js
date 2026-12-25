@@ -212,7 +212,9 @@ document.addEventListener('DOMContentLoaded', () => {
 			closeTimer = null;
 		}
 		if (overlayBody) overlayBody.scrollTop = 0;
+		overlay.classList.remove('is-closing');
 		if (sheet) {
+			sheet.classList.remove('is-closing');
 			sheet.style.transition = '';
 			sheet.style.transform = '';
 		}
@@ -226,21 +228,41 @@ document.addEventListener('DOMContentLoaded', () => {
 
 	function closeOverlay() {
 		if (!overlay) return;
-		if (sheet) {
-			sheet.style.transition = '';
-			sheet.style.transform = '';
+		if (closeTimer) {
+			clearTimeout(closeTimer);
+			closeTimer = null;
 		}
-		overlay.style.opacity = '';
-		overlay.classList.remove('is-open');
 		if (conditionPopup) conditionPopup.style.display = 'none';
 		currentOverlayAlarm = null;
 		setOverlayStatus('', '');
+
+		if (sheet) {
+			sheet.style.transition = '';
+			sheet.style.transform = '';
+			sheet.classList.add('is-closing');
+		}
+		overlay.classList.add('is-closing');
+		overlay.classList.remove('is-open');
+		overlay.style.opacity = isEmbedded ? '' : '0';
+
+		if (isEmbedded) {
+			notifyParent({ type: 'alarm-overlay-closing' });
+		}
+
 		closeTimer = window.setTimeout(() => {
+			closeTimer = null;
+			overlay.classList.remove('is-closing');
+			if (sheet) {
+				sheet.classList.remove('is-closing');
+				sheet.style.transform = '';
+				sheet.style.transition = '';
+			}
+			overlay.style.opacity = '';
 			if (!overlay.classList.contains('is-open')) {
 				overlay.classList.add('hidden');
 			}
 			notifyParent({ type: 'alarm-overlay-closed' });
-		}, 240);
+		}, 260);
 	}
 
 	function populateSerialSelect(selectedSerial = '') {

@@ -287,10 +287,20 @@ function initNotificationsOverlay() {
 	document.body.appendChild(alarmBackdrop);
 	document.body.appendChild(alarmPanel);
 
+	let alarmCloseFallbackTimer = null;
+
+	function clearAlarmCloseFallbackTimer() {
+		if (alarmCloseFallbackTimer) {
+			clearTimeout(alarmCloseFallbackTimer);
+			alarmCloseFallbackTimer = null;
+		}
+	}
+
 	function resetAlarmOverlayDragState() {
 		alarmPanel.style.transform = "";
 		alarmPanel.style.transition = "";
 		alarmBackdrop.style.opacity = "";
+		alarmBackdrop.style.transition = "";
 	}
 
 	// 2. Open / Close helpers for notifications overlay
@@ -338,6 +348,7 @@ function initNotificationsOverlay() {
 			: "/alarms.html?embed=1");
 
 		if (typeof closeMenu === "function") closeMenu();
+		clearAlarmCloseFallbackTimer();
 		resetAlarmOverlayDragState();
 
 		if (alarmId && alarmFrame.contentWindow && alarmFrame.src && alarmFrame.src.includes("/alarms.html")) {
@@ -353,6 +364,7 @@ function initNotificationsOverlay() {
 	};
 
 	window.closeAlarmOverlay = function () {
+		clearAlarmCloseFallbackTimer();
 		resetAlarmOverlayDragState();
 		alarmBackdrop.classList.remove("open");
 		alarmPanel.classList.remove("open");
@@ -452,9 +464,19 @@ function initNotificationsOverlay() {
 				alarmId: e.data.alarmId || "",
 				url: e.data.url || ""
 			});
+		} else if (e.data.type === "alarm-overlay-closing") {
+			clearAlarmCloseFallbackTimer();
+			alarmBackdrop.style.transition = "opacity 0.24s ease";
+			alarmBackdrop.style.opacity = "0";
+			alarmPanel.style.transition = "transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)";
+			alarmPanel.style.transform = "translateY(-100%)";
+			alarmCloseFallbackTimer = window.setTimeout(() => {
+				window.closeAlarmOverlay();
+			}, 300);
 		} else if (e.data.type === "alarm-overlay-closed") {
 			window.closeAlarmOverlay();
 		} else if (e.data.type === "alarm-overlay-drag") {
+			clearAlarmCloseFallbackTimer();
 			const dy = Math.min(0, Number(e.data.dy) || 0);
 			alarmPanel.style.transition = "none";
 			alarmPanel.style.transform = `translateY(${dy}px)`;
