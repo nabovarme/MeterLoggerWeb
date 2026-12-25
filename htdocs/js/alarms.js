@@ -4,6 +4,7 @@ let alarmTemplates = [];
 let currentLinkIndex = -1; // index for keyboard navigation
 let overlayMode = 'create'; // 'create' | 'edit'
 let currentOverlayAlarm = null;
+let closeTimer = null;
 
 const SCROLL_KEY = 'alarms_scroll';
 
@@ -139,6 +140,10 @@ function escapeHtml(str) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+	const urlParams = new URLSearchParams(window.location.search);
+	const isEmbedded = urlParams.get('embed') === '1';
+	if (isEmbedded) document.body.classList.add('is-embedded');
+
 	const filterInput = document.getElementById('alarmSearch');
 	const activeCheckbox = document.getElementById('activeAlarms');
 	const container = document.getElementById('alarmContainer');
@@ -164,7 +169,17 @@ document.addEventListener('DOMContentLoaded', () => {
 	const conditionPopup = document.getElementById('overlayConditionPopup');
 	const nextAlarmHint = document.getElementById('overlayNextAlarmHint');
 
-	container.style.opacity = '0';
+	if (container) container.style.opacity = '0';
+
+	function notifyParent(message) {
+		try {
+			if (window.parent && window.parent !== window) {
+				window.parent.postMessage(message, '*');
+			}
+		} catch (e) {
+			// Ignore cross-origin errors
+		}
+	}
 
 	function showBanner(msg) {
 		if (!banner) return;
@@ -183,6 +198,32 @@ document.addEventListener('DOMContentLoaded', () => {
 		overlayStatusMsg.className = `status-msg status-${type}`;
 		overlayStatusMsg.textContent = msg;
 		overlayStatusMsg.style.display = 'block';
+	}
+
+	function openOverlayAnim() {
+		if (!overlay) return;
+		if (closeTimer) {
+			clearTimeout(closeTimer);
+			closeTimer = null;
+		}
+		overlay.classList.remove('hidden');
+		requestAnimationFrame(() => {
+			overlay.classList.add('is-open');
+		});
+	}
+
+	function closeOverlay() {
+		if (!overlay) return;
+		overlay.classList.remove('is-open');
+		if (conditionPopup) conditionPopup.style.display = 'none';
+		currentOverlayAlarm = null;
+		setOverlayStatus('', '');
+		closeTimer = window.setTimeout(() => {
+			if (!overlay.classList.contains('is-open')) {
+				overlay.classList.add('hidden');
+			}
+			notifyParent({ type: 'alarm-overlay-closed' });
+		}, 240);
 	}
 
 	function populateSerialSelect(selectedSerial = '') {
@@ -231,14 +272,6 @@ document.addEventListener('DOMContentLoaded', () => {
 		}
 	}
 
-	function closeOverlay() {
-		if (!overlay) return;
-		overlay.classList.add('hidden');
-		if (conditionPopup) conditionPopup.style.display = 'none';
-		currentOverlayAlarm = null;
-		setOverlayStatus('', '');
-	}
-
 	function openCreateOverlay() {
 		if (!overlay || !overlayForm) return;
 		overlayMode = 'create';
@@ -271,7 +304,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		submitOverlayBtn.style.display = 'inline-flex';
 		submitOverlayBtn.textContent = 'Create alarm';
 
-		overlay.classList.remove('hidden');
+		openOverlayAnim();
 		serialSelect.focus();
 	}
 
@@ -285,7 +318,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		serialSelect.required = false;
 		deleteOverlayBtn.style.display = 'none';
 		submitOverlayBtn.style.display = 'none';
-		overlay.classList.remove('hidden');
+		openOverlayAnim();
 
 		try {
 			const res = await fetch(`/api/alarm_detail?id=${encodeURIComponent(alarmId)}`, {
@@ -351,26 +384,28 @@ document.addEventListener('DOMContentLoaded', () => {
 		}
 	}
 
-	container.addEventListener('click', function (e) {
-		const phoneLink = e.target.closest('.phone-link');
-		if (phoneLink) {
-			e.preventDefault();
-			const phone = phoneLink.dataset.phone;
-			if (filterInput && phone) {
-				filterInput.value = phone;
-				filterAlarms();
-				filterInput.focus();
+	if (container) {
+		container.addEventListener('click', function (e) {
+			const phoneLink = e.target.closest('.phone-link');
+			if (phoneLink) {
+				e.preventDefault();
+				const phone = phoneLink.dataset.phone;
+				if (filterInput && phone) {
+					filterInput.value = phone;
+					filterAlarms();
+					filterInput.focus();
+				}
+				return;
 			}
-			return;
-		}
 
-		const detailLink = e.target.closest('.alarm-detail-link');
-		if (detailLink && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-			e.preventDefault();
-			const alarmId = detailLink.dataset.alarmId;
-			if (alarmId) openEditOverlay(alarmId);
-		}
-	});
+			const detailLink = e.target.closest('.alarm-detail-link');
+			if (detailLink && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+				e.preventDefault();
+				const alarmId = detailLink.dataset.alarmId;
+				if (alarmId) openEditOverlay(alarmId);
+			}
+		});
+	}
 
 	const isActiveAlarm = alarm => Number(alarm.enabled) > 0 && Number(alarm.condition_state) > 0;
 
@@ -382,6 +417,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	};
 
 	function updateURLState(searchText, activeOnly) {
+		if (isEmbedded) return;
 		const params = new URLSearchParams(window.location.search);
 		searchText ? params.set('q', searchText) : params.delete('q');
 		activeOnly ? params.set('active', '1') : params.delete('active');
@@ -393,8 +429,10 @@ document.addEventListener('DOMContentLoaded', () => {
 		return { search: params.get('q') || '', activeOnly: params.get('active') === '1' };
 	}
 
-	bindScrollPersistence(SCROLL_KEY);
-	enableAutoRestore(SCROLL_KEY);
+	if (!isEmbedded) {
+		bindScrollPersistence(SCROLL_KEY);
+		enableAutoRestore(SCROLL_KEY);
+	}
 
 	async function fetchMetersList() {
 		try {
@@ -447,12 +485,13 @@ document.addEventListener('DOMContentLoaded', () => {
 			}));
 			return allAlarmsData;
 		} catch (error) {
-			container.innerHTML = `<p class="error">Failed to load alarms: ${error.message}</p>`;
+			if (container) container.innerHTML = `<p class="error">Failed to load alarms: ${error.message}</p>`;
 			return [];
 		}
 	}
 
 	function renderAlarms(data) {
+		if (!container) return;
 		container.innerHTML = '';
 		data.forEach(group => {
 			const groupDiv = document.createElement('div');
@@ -519,6 +558,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	}
 
 	function filterAlarms() {
+		if (!filterInput || !activeCheckbox) return;
 		const searchText = filterInput.value.toLowerCase();
 		const activeOnly = activeCheckbox.checked;
 		updateURLState(searchText, activeOnly);
@@ -543,6 +583,13 @@ document.addEventListener('DOMContentLoaded', () => {
 			if (e.target === overlay) closeOverlay();
 		});
 	}
+
+	window.addEventListener('message', (e) => {
+		if (!e.data || typeof e.data !== 'object') return;
+		if (e.data.type === 'open-alarm-edit' && e.data.alarmId) {
+			openEditOverlay(String(e.data.alarmId));
+		}
+	});
 
 	if (overlayForm) {
 		overlayForm.addEventListener('submit', async (e) => {
@@ -582,6 +629,7 @@ document.addEventListener('DOMContentLoaded', () => {
 					showBanner(`Alarm #${data.id} created.`);
 					await fetchAlarms();
 					filterAlarms();
+					notifyParent({ type: 'alarm-updated', id: data.id });
 				} else {
 					const alarmId = document.getElementById('overlayAlarmId').value;
 					const res = await fetch(`/api/alarm_detail?id=${encodeURIComponent(alarmId)}`, {
@@ -596,6 +644,7 @@ document.addEventListener('DOMContentLoaded', () => {
 					setOverlayStatus('success', 'Alarm updated successfully');
 					await fetchAlarms();
 					filterAlarms();
+					notifyParent({ type: 'alarm-updated', id: alarmId });
 				}
 			} catch (err) {
 				setOverlayStatus('error', err.message);
@@ -622,6 +671,7 @@ document.addEventListener('DOMContentLoaded', () => {
 				showBanner(`Alarm #${alarmId} deleted.`);
 				await fetchAlarms();
 				filterAlarms();
+				notifyParent({ type: 'alarm-deleted', id: alarmId });
 			} catch (err) {
 				setOverlayStatus('error', err.message);
 			}
@@ -693,31 +743,40 @@ document.addEventListener('DOMContentLoaded', () => {
 	});
 
 	async function init() {
-		const pushPermission = (typeof Notification !== 'undefined') ? Notification.permission : 'granted';
-		const pushDismissed = localStorage.getItem('push_prompt_dismissed');
+		const initialEditId = urlParams.get('edit') || urlParams.get('alarm_id');
 
-		if (filterInput && (pushPermission !== 'default' || pushDismissed)) {
-			filterInput.focus();
-		}
+		if (!isEmbedded) {
+			const pushPermission = (typeof Notification !== 'undefined') ? Notification.permission : 'granted';
+			const pushDismissed = localStorage.getItem('push_prompt_dismissed');
+			if (filterInput && (pushPermission !== 'default' || pushDismissed)) {
+				filterInput.focus();
+			}
 
-		await Promise.all([fetchAlarms(), fetchMetersList(), fetchAlarmTemplates()]);
-		const urlState = loadStateFromURL();
-		filterInput.value = urlState.search;
-		activeCheckbox.checked = urlState.activeOnly;
-		filterAlarms();
+			await Promise.all([fetchAlarms(), fetchMetersList(), fetchAlarmTemplates()]);
+			const urlState = loadStateFromURL();
+			if (filterInput) filterInput.value = urlState.search;
+			if (activeCheckbox) activeCheckbox.checked = urlState.activeOnly;
+			filterAlarms();
 
-		const savedY = parseInt(sessionStorage.getItem(SCROLL_KEY) || '0', 10);
-		if (savedY > 0) {
-			requestAnimationFrame(() => {
-				window.scrollTo(0, savedY);
+			const savedY = parseInt(sessionStorage.getItem(SCROLL_KEY) || '0', 10);
+			if (savedY > 0) {
+				requestAnimationFrame(() => {
+					window.scrollTo(0, savedY);
+					if (container) container.style.opacity = '1';
+				});
+			} else if (container) {
 				container.style.opacity = '1';
-			});
+			}
+
+			if (filterInput) filterInput.addEventListener('input', debounce(filterAlarms));
+			if (activeCheckbox) activeCheckbox.addEventListener('change', filterAlarms);
 		} else {
-			container.style.opacity = '1';
+			await Promise.all([fetchMetersList(), fetchAlarmTemplates()]);
 		}
 
-		filterInput.addEventListener('input', debounce(filterAlarms));
-		activeCheckbox.addEventListener('change', filterAlarms);
+		if (initialEditId && /^\d+$/.test(initialEditId)) {
+			openEditOverlay(initialEditId);
+		}
 	}
 	init();
 });
