@@ -497,6 +497,42 @@ html, body {
 	margin-left: auto;
 }
 
+/* Bottom drag handle (matches notifications sheet on touch devices) */
+.alarm-overlay-handle-area {
+	display: none;
+	position: relative;
+	z-index: 2;
+	padding: 12px 0 18px;
+	justify-content: center;
+	align-items: center;
+	flex-shrink: 0;
+	cursor: grab;
+	touch-action: none;
+	overscroll-behavior: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+	background: #fafafa;
+	border-top: 1px solid #e5e7eb;
+}
+
+.alarm-overlay-handle {
+	width: 42px;
+	height: 5px;
+	border-radius: 999px;
+	background: rgba(0, 0, 0, 0.22);
+}
+
+@media (hover: none) and (pointer: coarse) {
+	.overlay-close-btn {
+		display: none;
+	}
+
+	.alarm-overlay-handle-area {
+		display: flex;
+	}
+}
+
 /* Embedded mode (when loaded inside notifications overlay) */
 body.is-embedded .alarms-page {
 	padding: 0;
